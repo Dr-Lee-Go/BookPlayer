@@ -12,6 +12,10 @@ on:
         default: "Release"
         type: choice
         options: [Release, Debug]
+      ios_target:
+        description: "IPHONEOS_DEPLOYMENT_TARGET（决定了能装在多老的系统上）"
+        required: true
+        default: "18.0"
   push:
     branches:
       - feature/transcript
@@ -64,6 +68,7 @@ jobs:
             -configuration "${{ inputs.configuration || 'Release' }}" \
             -destination 'generic/platform=iOS' \
             -derivedDataPath build \
+            IPHONEOS_DEPLOYMENT_TARGET="${{ inputs.ios_target || '18.0' }}" \
             CODE_SIGNING_ALLOWED=NO \
             CODE_SIGNING_REQUIRED=NO \
             CODE_SIGN_IDENTITY="" \
@@ -86,6 +91,7 @@ jobs:
           ls -lh BookPlayer-unsigned.ipa
           /usr/libexec/PlistBuddy -c "Print :CFBundleIdentifier" "$APP/Info.plist" || true
           /usr/libexec/PlistBuddy -c "Print :CFBundleShortVersionString" "$APP/Info.plist" || true
+          /usr/libexec/PlistBuddy -c "Print :MinimumOSVersion" "$APP/Info.plist" || true
 
       - name: Upload IPA
         uses: actions/upload-artifact@v4
