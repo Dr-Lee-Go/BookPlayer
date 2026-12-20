@@ -1,4 +1,4 @@
-# 构建目标：iOS 26 SDK（工程 IPHONEOS_DEPLOYMENT_TARGET = 26.0）
+# 构建目标：Xcode 27 / iOS 27 SDK（develop 已用 iOS 27 API）
 name: Unsigned IPA
 
 # 手动或推送触发：产出一个未签名的 IPA（Payload/*.app）。
@@ -25,17 +25,23 @@ permissions:
 
 jobs:
   build:
-    # 工程里 IPHONEOS_DEPLOYMENT_TARGET = 26.0，必须用带 iOS 26 SDK 的镜像
-    runs-on: macos-26
+    # develop 分支用了 iOS 27 SDK 的 API（ArrangementView / reorderContainer 等），
+    # 必须用 Xcode 27 镜像，和上游 ci.yml 保持一致
+    runs-on: xcode-27
     timeout-minutes: 90
     steps:
       - uses: actions/checkout@v4
 
-      - name: Toolchain
+      - name: Select Xcode 27
         run: |
+          ls -1 /Applications | grep -E '^Xcode_27' || true
+          sudo xcode-select -s "/Applications/Xcode_27.1.app"
           xcodebuild -version
           xcrun --sdk iphoneos --show-sdk-version
-          swift --version
+
+      - name: Ensure xcconfig present
+        run: |
+          [ -f BuildConfiguration/Debug.xcconfig ] || cp BuildConfiguration/Debug.template.xcconfig BuildConfiguration/Debug.xcconfig
 
       - name: Resolve packages
         run: |
