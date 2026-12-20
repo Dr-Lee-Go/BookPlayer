@@ -1,3 +1,4 @@
+# 构建目标：iOS 26 SDK（工程 IPHONEOS_DEPLOYMENT_TARGET = 26.0）
 name: Unsigned IPA
 
 # 手动或推送触发：产出一个未签名的 IPA（Payload/*.app）。
@@ -17,9 +18,10 @@ on:
     paths-ignore:
       - "docs/**"
       - "TranscriptKit/**"
+      - "BUILD-NOTES.md"
 
 permissions:
-  contents: read
+  contents: write
 
 jobs:
   build:
@@ -39,7 +41,7 @@ jobs:
         run: |
           xcodebuild -resolvePackageDependencies \
             -project BookPlayer.xcodeproj \
-            -scheme BookPlayer
+            -scheme BookPlayer 2>&1 | tee resolve.log
 
       - name: Build (no signing)
         run: |
@@ -82,10 +84,30 @@ jobs:
           if-no-files-found: error
           retention-days: 14
 
-      - name: Upload build log on failure
+      # 失败时把关键日志推到一个公开分支，方便直接抓取排错
+      - name: Publish failure log
         if: failure()
-        uses: actions/upload-artifact@v4
-        with:
-          name: xcodebuild-log
-          path: xcodebuild.log
-          if-no-files-found: ignore
+        env:
+          TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          REPO: ${{ github.repository }}
+        run: |
+          set +e
+          {
+            echo "== errors =="
+            grep -nE "error:|The following build commands failed|Command .* failed|fatal error" xcodebuild.log | tail -120
+            echo
+            echo "== tail =="
+            tail -200 xcodebuild.log
+            echo
+            echo "== resolve tail =="
+            tail -60 resolve.log 2>/dev/null
+          } > errors.txt
+          cd "$RUNNER_TEMP"
+          git clone --depth 1 -q "https://x-access-token:${TOKEN}@github.com/${REPO}.git" logs
+          cd logs
+          git checkout -q --orphan build-logs
+          git rm -rq --cached . || true
+          cp "$GITHUB_WORKSPACE/errors.txt" .
+          git add errors.txt
+          git -c user.name=ci -c user.email=ci@local commit -qm "build log $(date -u +%Y-%m-%dT%H:%M:%SZ)"
+          git push -fq origin build-logs
