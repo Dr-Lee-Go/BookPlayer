@@ -43,6 +43,12 @@ jobs:
         run: |
           [ -f BuildConfiguration/Debug.xcconfig ] || cp BuildConfiguration/Debug.template.xcconfig BuildConfiguration/Debug.xcconfig
 
+      - name: Toolchain
+        run: |
+          xcodebuild -version
+          xcrun --sdk iphoneos --show-sdk-version
+          swift --version
+
       - name: Resolve packages
         run: |
           xcodebuild -resolvePackageDependencies \
@@ -88,6 +94,15 @@ jobs:
           path: BookPlayer-unsigned.ipa
           if-no-files-found: error
           retention-days: 14
+
+      # 同时把 IPA 发到 Release，得到一个可直接下载的公开链接
+      - name: Publish IPA to release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          gh release view unsigned >/dev/null 2>&1 \
+            || gh release create unsigned --title "BookPlayer 未签名 IPA" --notes "由 GitHub Actions 直接构建，未签名，需自行签名安装。源码见本仓库 feature/transcript 分支。"
+          gh release upload unsigned BookPlayer-unsigned.ipa --clobber
 
       # 失败时把关键日志推到一个公开分支，方便直接抓取排错
       - name: Publish failure log
