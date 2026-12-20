@@ -47,6 +47,10 @@ jobs:
         run: |
           [ -f BuildConfiguration/Debug.xcconfig ] || cp BuildConfiguration/Debug.template.xcconfig BuildConfiguration/Debug.xcconfig
 
+      # 「从电脑传书」依赖 SwiftBrowserDrop（仅 iOS 26），抹掉后才能把部署目标降到 18
+      - name: Strip BrowserDrop
+        run: python3 scripts/strip_browserdrop.py
+
       - name: Toolchain
         run: |
           xcodebuild -version
