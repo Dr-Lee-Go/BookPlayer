@@ -1,0 +1,28 @@
+name: TranscriptKit tests
+
+on:
+  push:
+    paths:
+      - "TranscriptKit/**"
+      - ".github/workflows/transcriptkit.yml"
+  workflow_dispatch:
+
+jobs:
+  test:
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Toolchain
+        run: swift --version
+
+      - name: Run TranscriptKit tests
+        working-directory: TranscriptKit
+        run: swift test 2>&1 | tee test.log
+
+      - name: Upload log
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: transcriptkit-test-log
+          path: TranscriptKit/test.log

@@ -1,0 +1,90 @@
+name: Unsigned IPA
+
+# 只在需要时手动触发：产出一个未签名的 IPA（Payload/*.app），
+# 下载后用全能签 / Sideloadly 自行签名安装。不上架、不签名、不碰任何商店凭证。
+on:
+  workflow_dispatch:
+    inputs:
+      configuration:
+        description: "构建配置"
+        required: true
+        default: "Release"
+        type: choice
+        options: [Release, Debug]
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: macos-15
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Toolchain
+        run: |
+          xcodebuild -version
+          xcrun --sdk iphoneos --show-sdk-version
+          swift --version
+
+      - name: TranscriptKit tests (gate)
+        working-directory: TranscriptKit
+        run: swift test 2>&1 | tail -40
+
+      - name: Resolve packages
+        run: |
+          xcodebuild -resolvePackageDependencies \
+            -project BookPlayer.xcodeproj \
+            -scheme BookPlayer
+
+      - name: Build (no signing)
+        run: |
+          set -o pipefail
+          xcodebuild \
+            -project BookPlayer.xcodeproj \
+            -scheme BookPlayer \
+            -configuration "${{ inputs.configuration }}" \
+            -sdk iphoneos \
+            -destination 'generic/platform=iOS' \
+            -derivedDataPath build \
+            CODE_SIGNING_ALLOWED=NO \
+            CODE_SIGNING_REQUIRED=NO \
+            CODE_SIGN_IDENTITY="" \
+            CODE_SIGN_ENTITLEMENTS="" \
+            PROVISIONING_PROFILE_SPECIFIER="" \
+            DEVELOPMENT_TEAM="" \
+            build 2>&1 | tee xcodebuild.log
+
+      - name: Package IPA
+        run: |
+          set -euo pipefail
+          APP_DIR="build/Build/Products/${{ inputs.configuration }}-iphoneos"
+          APP=$(find "$APP_DIR" -maxdepth 1 -name "*.app" | head -1)
+          echo "app: $APP"
+          test -n "$APP"
+          rm -rf Payload App.ipa
+          mkdir -p Payload
+          cp -R "$APP" Payload/
+          zip -qry BookPlayer-unsigned.ipa Payload
+          ls -lh BookPlayer-unsigned.ipa
+          /usr/libexec/PlistBuddy -c "Print :CFBundleIdentifier" "$APP/Info.plist" || true
+          /usr/libexec/PlistBuddy -c "Print :CFBundleShortVersionString" "$APP/Info.plist" || true
+
+      - name: Upload IPA
+        uses: actions/upload-artifact@v4
+        with:
+          name: BookPlayer-unsigned-ipa
+          path: BookPlayer-unsigned.ipa
+          if-no-files-found: error
+          retention-days: 14
+
+      - name: Upload build log on failure
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: xcodebuild-log
+          path: |
+            xcodebuild.log
+            TranscriptKit/test.log
+          if-no-files-found: ignore
