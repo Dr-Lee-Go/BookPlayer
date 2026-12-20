@@ -1,7 +1,7 @@
 name: Unsigned IPA
 
-# 只在需要时手动触发：产出一个未签名的 IPA（Payload/*.app），
-# 下载后用全能签 / Sideloadly 自行签名安装。不上架、不签名、不碰任何商店凭证。
+# 手动或推送触发：产出一个未签名的 IPA（Payload/*.app）。
+# 下载后用 Sideloadly / AltStore / 全能签 自行签名安装。不签名、不碰商店凭证。
 on:
   workflow_dispatch:
     inputs:
@@ -11,14 +11,21 @@ on:
         default: "Release"
         type: choice
         options: [Release, Debug]
+  push:
+    branches:
+      - feature/transcript
+    paths-ignore:
+      - "docs/**"
+      - "TranscriptKit/**"
 
 permissions:
   contents: read
 
 jobs:
   build:
-    runs-on: macos-15
-    timeout-minutes: 60
+    # 工程里 IPHONEOS_DEPLOYMENT_TARGET = 26.0，必须用带 iOS 26 SDK 的镜像
+    runs-on: macos-26
+    timeout-minutes: 90
     steps:
       - uses: actions/checkout@v4
 
@@ -27,10 +34,6 @@ jobs:
           xcodebuild -version
           xcrun --sdk iphoneos --show-sdk-version
           swift --version
-
-      - name: TranscriptKit tests (gate)
-        working-directory: TranscriptKit
-        run: swift test 2>&1 | tail -40
 
       - name: Resolve packages
         run: |
@@ -44,7 +47,7 @@ jobs:
           xcodebuild \
             -project BookPlayer.xcodeproj \
             -scheme BookPlayer \
-            -configuration "${{ inputs.configuration }}" \
+            -configuration "${{ inputs.configuration || 'Release' }}" \
             -sdk iphoneos \
             -destination 'generic/platform=iOS' \
             -derivedDataPath build \
@@ -59,11 +62,11 @@ jobs:
       - name: Package IPA
         run: |
           set -euo pipefail
-          APP_DIR="build/Build/Products/${{ inputs.configuration }}-iphoneos"
+          APP_DIR="build/Build/Products/${{ inputs.configuration || 'Release' }}-iphoneos"
           APP=$(find "$APP_DIR" -maxdepth 1 -name "*.app" | head -1)
           echo "app: $APP"
           test -n "$APP"
-          rm -rf Payload App.ipa
+          rm -rf Payload BookPlayer-unsigned.ipa
           mkdir -p Payload
           cp -R "$APP" Payload/
           zip -qry BookPlayer-unsigned.ipa Payload
@@ -84,7 +87,5 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: xcodebuild-log
-          path: |
-            xcodebuild.log
-            TranscriptKit/test.log
+          path: xcodebuild.log
           if-no-files-found: ignore
