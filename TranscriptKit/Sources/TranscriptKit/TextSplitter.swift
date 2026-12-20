@@ -1,221 +1,211 @@
+//
+//  TextSplitter.swift
+//  TranscriptKit
+//
+//  原文 → 章 / 段 / 句，并给出每句在「归一化字符流」里的区间。
+//  归一化只保留有语音意义的字符（汉字、字母、数字），标点与空白全部丢弃，
+//  这样识别结果与原文才可比。
+//
+
 import Foundation
 
-/// 文本切分：原文 → 章 / 段 / 句，同时吐出归一化字符流。
+/// 一章原文。
+public struct Chapter: Equatable {
+  public var title: String
+  public var paragraphs: [String]
+}
+
+/// 预处理后的一句原文，`start`/`length` 指向 `PreparedBook.normalized`。
+public struct PreparedSentence: Equatable {
+  public var chap: Int
+  public var para: Int
+  public var text: String
+  public var start: Int
+  public var length: Int
+}
+
+/// 整本原文的预处理结果。
+public struct PreparedBook {
+  public var chapters: [Chapter]
+  public var sentences: [PreparedSentence]
+  public var normalized: [Character]
+}
+
 public enum TextSplitter {
 
-  /// 章标题的常见写法。
-  private static let chapterRegex: NSRegularExpression = {
-    let pattern = "^\\s*(?:第[零一二三四五六七八九十百千0-9]+[章节回卷]|序章|楔子|引子|番外|尾声|Chapter\\s+\\d+|CHAPTER\\s+\\d+)"
-    return try! NSRegularExpression(pattern: pattern, options: [.caseInsensitive])
-  }()
-
-  /// 句末标点
-  private static let terminators: Set<Character> = ["。", "！", "？", "!", "?", "…", "；", ";", "”", "」", "』"]
-
-  /// 单句上限（字）
+  /// 单句归一化后的上限，超过按逗号再切，仍超长则硬切。
   public static let maxSentenceLength = 56
 
-  public struct Prepared {
-    /// 归一化后的字符流（只留汉字/字母/数字，小写）
-    public var norm: [Character]
-    /// 每句的展示文本
-    public var sentences: [String]
-    /// 每句在原文字符串中的偏移
-    public var offsets: [Int]
-    /// 每句归属的章 / 段
-    public var chapOf: [Int]
-    public var paraOf: [Int]
-    /// 章标题
-    public var chapterTitles: [String]
-  }
+  private static let chapterPattern =
+    "^\\s*(第\\s*[0-9０-９一二三四五六七八九十百千零两]+\\s*[章节節回卷篇集]|序章|序言|楔子|引子|尾声|後記|后记|番外|Chapter\\s+\\d+)"
 
-  public static func normalize(_ s: String) -> [Character] {
+  private static let sentenceEnders: Set<Character> = ["。", "！", "？", "!", "?", "…", "‥", "；", ";"]
+  private static let clauseBreakers: Set<Character> = ["，", ",", "、", "：", ":"]
+
+  private static let chapterRegex: NSRegularExpression? = {
+    try? NSRegularExpression(pattern: chapterPattern, options: [.caseInsensitive])
+  }()
+
+  /// 只保留有语音意义的字符。
+  public static func normalize(_ text: String) -> [Character] {
     var out: [Character] = []
-    out.reserveCapacity(s.count)
-    for ch in s {
+    out.reserveCapacity(text.count)
+    for ch in text {
       if ch.isLetter || ch.isNumber {
-        for l in ch.lowercased() { out.append(l) }
+        for lower in String(ch).lowercased() {
+          out.append(lower)
+        }
       }
     }
     return out
   }
 
-  public static func prepare(_ text: String) -> Prepared {
+  public static func prepare(_ text: String) -> PreparedBook {
     let chapters = splitChapters(text)
-    var sentences: [String] = []
-    var offsets: [Int] = []
-    var chapOf: [Int] = []
-    var paraOf: [Int] = []
-    var titles: [String] = []
+    var sentences: [PreparedSentence] = []
+    var normalized: [Character] = []
 
     for (ci, chapter) in chapters.enumerated() {
-      titles.append(chapter.title)
-      for (pi, para) in chapter.paragraphs.enumerated() {
-        for sent in splitSentences(para.text) {
-          sentences.append(sent.text)
-          offsets.append(para.offset + sent.offset)
-          chapOf.append(ci)
-          paraOf.append(pi)
+      for (pi, paragraph) in chapter.paragraphs.enumerated() {
+        for sentence in splitSentences(paragraph) {
+          let chars = normalize(sentence)
+          guard !chars.isEmpty else { continue }
+          sentences.append(PreparedSentence(chap: ci, para: pi, text: sentence,
+                                            start: normalized.count, length: chars.count))
+          normalized.append(contentsOf: chars)
         }
       }
     }
-
-    // 归一化流与句子边界对齐
-    var norm: [Character] = []
-    var normStart: [Int] = []
-    var normEnd: [Int] = []
-    normStart.reserveCapacity(sentences.count)
-    normEnd.reserveCapacity(sentences.count)
-    for s in sentences {
-      normStart.append(norm.count)
-      norm.append(contentsOf: normalize(s))
-      normEnd.append(norm.count)
-    }
-
-    // 丢掉归一化后为空的句子，保持下标一致
-    var keep: [Int] = []
-    for i in sentences.indices where normEnd[i] > normStart[i] { keep.append(i) }
-    let finalSentences = keep.map { sentences[$0] }
-    let finalOffsets = keep.map { offsets[$0] }
-    let finalChap = keep.map { chapOf[$0] }
-    let finalPara = keep.map { paraOf[$0] }
-
-    var finalNorm: [Character] = []
-    for i in keep {
-      finalNorm.append(contentsOf: norm[normStart[i]..<normEnd[i]])
-    }
-
-    return Prepared(norm: finalNorm,
-                    sentences: finalSentences,
-                    offsets: finalOffsets,
-                    chapOf: finalChap,
-                    paraOf: finalPara,
-                    chapterTitles: titles)
+    return PreparedBook(chapters: chapters, sentences: sentences, normalized: normalized)
   }
 
-  public struct Chapter {
-    public var title: String
-    public var paragraphs: [Paragraph]
-  }
-
-  public struct Paragraph {
-    public var text: String
-    public var offset: Int
-  }
+  // MARK: - 章
 
   public static func splitChapters(_ text: String) -> [Chapter] {
-    let ns = text as NSString
     var chapters: [Chapter] = []
     var currentTitle = "正文"
-    var currentStart = 0
+    var buffer: [String] = []
 
-    ns.enumerateSubstrings(in: NSRange(location: 0, length: ns.length),
-                           options: [.byLines]) { line, range, _, _ in
-      guard let line = line else { return }
-      let trimmed = line.trimmingCharacters(in: .whitespaces)
-      guard !trimmed.isEmpty else { return }
-      let isTitle = trimmed.count <= 40 &&
-        chapterRegex.firstMatch(in: trimmed, options: [], range: NSRange(location: 0, length: (trimmed as NSString).length)) != nil
-      if isTitle {
-        if range.location > currentStart {
-          let body = ns.substring(with: NSRange(location: currentStart, length: range.location - currentStart))
-          chapters.append(Chapter(title: currentTitle, paragraphs: splitParagraphs(body, base: currentStart)))
-        }
-        currentTitle = trimmed
-        currentStart = range.location + range.length
+    func flush() {
+      let paragraphs = splitParagraphs(buffer.joined(separator: "\n"))
+      if !paragraphs.isEmpty {
+        chapters.append(Chapter(title: currentTitle, paragraphs: paragraphs))
       }
     }
 
-    if currentStart < ns.length {
-      let body = ns.substring(with: NSRange(location: currentStart, length: ns.length - currentStart))
-      chapters.append(Chapter(title: currentTitle, paragraphs: splitParagraphs(body, base: currentStart)))
-    }
-
-    let nonEmpty = chapters.filter { !$0.paragraphs.isEmpty }
-    return nonEmpty.isEmpty ? [Chapter(title: "正文", paragraphs: splitParagraphs(text, base: 0))] : nonEmpty
-  }
-
-  public static func splitParagraphs(_ body: String, base: Int) -> [Paragraph] {
-    var out: [Paragraph] = []
-    let ns = body as NSString
-    var cursor = 0
-    while cursor < ns.length {
-      let rest = NSRange(location: cursor, length: ns.length - cursor)
-      let nl = ns.rangeOfCharacter(from: .newlines, options: [], range: rest)
-      let end = nl.location == NSNotFound ? ns.length : nl.location
-      let para = ns.substring(with: NSRange(location: cursor, length: end - cursor))
-      let trimmedLeading = para.drop(while: { $0 == " " || $0 == "\t" || $0 == "　" })
-      let leading = para.count - trimmedLeading.count
-      let clean = String(trimmedLeading).trimmingCharacters(in: .whitespacesAndNewlines)
-      if !clean.isEmpty {
-        out.append(Paragraph(text: clean, offset: base + cursor + leading))
-      }
-      cursor = nl.location == NSNotFound ? ns.length : nl.location + nl.length
-    }
-    return out
-  }
-
-  public struct Sentence {
-    public var text: String
-    public var offset: Int
-  }
-
-  public static func splitSentences(_ para: String) -> [Sentence] {
-    var out: [Sentence] = []
-    let chars = Array(para)
-    var start = 0
-    var i = 0
-    while i < chars.count {
-      let ch = chars[i]
-      if terminators.contains(ch) || (ch == "\n") {
-        var end = i + 1
-        // 连续标点（如 ！？…“）一起收进本句
-        while end < chars.count && terminators.contains(chars[end]) { end += 1 }
-        emit(chars, start, end, &out)
-        start = end
-        i = end
+    for rawLine in text.components(separatedBy: .newlines) {
+      let line = rawLine.trimmingCharacters(in: .whitespaces)
+      if line.isEmpty {
+        buffer.append("")
         continue
       }
-      i += 1
+      if isChapterHeading(line) {
+        flush()
+        currentTitle = line
+        buffer = []
+        continue
+      }
+      buffer.append(line)
     }
-    if start < chars.count { emit(chars, start, chars.count, &out) }
+    flush()
+
+    if chapters.isEmpty {
+      let paragraphs = splitParagraphs(text)
+      if !paragraphs.isEmpty {
+        chapters = [Chapter(title: "正文", paragraphs: paragraphs)]
+      }
+    }
+    return chapters
+  }
+
+  private static func isChapterHeading(_ line: String) -> Bool {
+    guard line.count <= 40, let regex = chapterRegex else { return false }
+    let range = NSRange(line.startIndex..<line.endIndex, in: line)
+    return regex.firstMatch(in: line, options: [], range: range) != nil
+  }
+
+  // MARK: - 段
+
+  public static func splitParagraphs(_ text: String) -> [String] {
+    let normalizedNewlines = text.replacingOccurrences(of: "\r\n", with: "\n")
+    var paragraphs = normalizedNewlines
+      .components(separatedBy: "\n\n")
+      .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
+      .filter { !$0.isEmpty }
+
+    if paragraphs.count <= 1 {
+      paragraphs = normalizedNewlines
+        .components(separatedBy: "\n")
+        .map { $0.trimmingCharacters(in: .whitespaces) }
+        .filter { !$0.isEmpty }
+    }
+    return paragraphs
+  }
+
+  // MARK: - 句
+
+  public static func splitSentences(_ paragraph: String) -> [String] {
+    var raw: [String] = []
+    var buffer = ""
+    for ch in paragraph {
+      buffer.append(ch)
+      if sentenceEnders.contains(ch) {
+        raw.append(buffer)
+        buffer = ""
+      }
+    }
+    if !buffer.isEmpty { raw.append(buffer) }
+
+    var out: [String] = []
+    for sentence in raw {
+      let trimmed = sentence.trimmingCharacters(in: .whitespacesAndNewlines)
+      guard !trimmed.isEmpty else { continue }
+      if normalize(trimmed).count <= maxSentenceLength {
+        out.append(trimmed)
+        continue
+      }
+      out.append(contentsOf: splitLongSentence(trimmed))
+    }
     return out
   }
 
-  private static func emit(_ chars: [Character], _ from: Int, _ to: Int, _ out: inout [Sentence]) {
-    guard to > from else { return }
-    var s = from
-    var e = to
-    while s < e && (chars[s] == " " || chars[s] == "\t" || chars[s] == "\n" || chars[s] == "　") { s += 1 }
-    while e > s && (chars[e - 1] == " " || chars[e - 1] == "\t" || chars[e - 1] == "\n" || chars[e - 1] == "　") { e -= 1 }
-    guard e > s else { return }
-    var text = String(chars[s..<e])
-    var offset = s
-    // 超长句：先按逗号类切，再硬切
-    if text.count > maxSentenceLength {
-      var cursor = 0
-      let cs = Array(text)
-      while cs.count - cursor > maxSentenceLength {
-        var cut = -1
-        var j = min(cursor + maxSentenceLength, cs.count) - 1
-        while j > cursor {
-          if cs[j] == "，" || cs[j] == "," || cs[j] == "、" || cs[j] == "；" || cs[j] == ";" {
-            cut = j + 1
-            break
-          }
-          j -= 1
-        }
-        if cut < 0 { cut = cursor + maxSentenceLength }
-        let piece = String(cs[cursor..<cut]).trimmingCharacters(in: .whitespacesAndNewlines)
-        if !piece.isEmpty { out.append(Sentence(text: piece, offset: offset + cursor)) }
-        cursor = cut
+  private static func splitLongSentence(_ sentence: String) -> [String] {
+    var parts: [String] = []
+    var buffer = ""
+    var bufferCount = 0
+    for ch in sentence {
+      buffer.append(ch)
+      if ch.isLetter || ch.isNumber { bufferCount += 1 }
+      if clauseBreakers.contains(ch), bufferCount >= maxSentenceLength / 2 {
+        parts.append(buffer)
+        buffer = ""
+        bufferCount = 0
       }
-      let tailRaw = String(cs[cursor...])
-      let piece = tailRaw.trimmingCharacters(in: .whitespacesAndNewlines)
-      if !piece.isEmpty { out.append(Sentence(text: piece, offset: offset + cursor)) }
-      return
     }
-    text = text.trimmingCharacters(in: .whitespacesAndNewlines)
-    if !text.isEmpty { out.append(Sentence(text: text, offset: offset)) }
+    if !buffer.isEmpty { parts.append(buffer) }
+
+    var out: [String] = []
+    for part in parts {
+      let trimmed = part.trimmingCharacters(in: .whitespacesAndNewlines)
+      guard !trimmed.isEmpty else { continue }
+      if normalize(trimmed).count <= maxSentenceLength {
+        out.append(trimmed)
+        continue
+      }
+      var chunk = ""
+      var chunkCount = 0
+      for ch in trimmed {
+        chunk.append(ch)
+        if ch.isLetter || ch.isNumber { chunkCount += 1 }
+        if chunkCount >= maxSentenceLength {
+          out.append(chunk)
+          chunk = ""
+          chunkCount = 0
+        }
+      }
+      let tail = chunk.trimmingCharacters(in: .whitespacesAndNewlines)
+      if !tail.isEmpty { out.append(tail) }
+    }
+    return out
   }
 }

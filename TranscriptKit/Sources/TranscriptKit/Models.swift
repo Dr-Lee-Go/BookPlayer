@@ -1,127 +1,160 @@
+//
+//  Models.swift
+//  TranscriptKit
+//
+//  文稿数据模型：识别结果输入、文稿输出。
+//  设计目标是与宿主（BookPlayer / 播放器）解耦，只用 Foundation。
+//
+
 import Foundation
 
-/// 一句话识别结果。字段名与 ssts 插件里 script_current.json 的语义对齐，
-/// 但这里是内部模型，不和外部格式耦合。
-public struct ASRSegment: Codable, Hashable {
-  /// 本句开始时间（秒）
-  public var start: Double
-  /// 本句结束时间（秒）
-  public var end: Double
-  /// 识别出的文本
+/// 识别结果的一段：`t` 为该段首字的时间（秒）。
+public struct ASRSegment: Codable, Equatable {
+  public var t: Double
   public var text: String
 
-  public init(start: Double, end: Double, text: String) {
-    self.start = start
-    self.end = end
+  public init(t: Double, text: String) {
+    self.t = t
     self.text = text
   }
 }
 
-/// 一整集的识别结果。
-public struct ASRTranscript: Codable, Hashable {
+/// 识别结果的容器，兼容 `[{t,text}]` 与 `{segments:[...]}` 两种形状。
+public struct ASRTranscript: Codable, Equatable {
   public var segments: [ASRSegment]
 
   public init(segments: [ASRSegment]) {
     self.segments = segments
   }
 
-  /// 兼容两种输入：数组形式，或 {segments: [...]}。
-  public static func decode(from data: Data) throws -> ASRTranscript {
-    let decoder = JSONDecoder()
-    if let t = try? decoder.decode(ASRTranscript.self, from: data) {
-      return t
+  public init(from decoder: Decoder) throws {
+    if let single = try? decoder.singleValueContainer(),
+       let list = try? single.decode([ASRSegment].self) {
+      self.segments = list
+      return
     }
-    let segs = try decoder.decode([ASRSegment].self, from: data)
-    return ASRTranscript(segments: segs)
+    let keyed = try decoder.container(keyedBy: CodingKeys.self)
+    self.segments = try keyed.decode([ASRSegment].self, forKey: .segments)
+  }
+
+  public func encode(to encoder: Encoder) throws {
+    var keyed = encoder.container(keyedBy: CodingKeys.self)
+    try keyed.encode(segments, forKey: .segments)
+  }
+
+  private enum CodingKeys: String, CodingKey {
+    case segments
   }
 }
 
-/// 一个句子的对齐结果。
-public struct ScriptLine: Codable, Hashable {
-  /// 口语输入流中本句第一个字对应到的时间（秒）
+/// 一行文稿：文本永远来自**原文**，不是识别结果。
+public struct ScriptLine: Codable, Equatable {
+  /// 该行起始时间（秒）
   public var t: Double
-  /// 原句文本（保留标点，用于展示）
+  /// 原文句子
   public var x: String
-  /// 原句在原文中的字符偏移（用于定位）
-  public var off: Int
-  /// 章序号（从 0 开始）
-  public var chap: Int
-  /// 段序号（从 0 开始，章内）
+  /// 段号（同段渲染时首行缩进）
   public var para: Int
-  /// 本句的字符级置信度（0~1），越高说明字面越吻合
+  /// 章号
+  public var chap: Int
+  /// 该句有多少字真匹配到识别流（1.0 全中，0 全靠插值）
   public var conf: Double
 
-  public init(t: Double, x: String, off: Int, chap: Int, para: Int, conf: Double) {
+  public init(t: Double, x: String, para: Int, chap: Int, conf: Double) {
     self.t = t
     self.x = x
-    self.off = off
-    self.chap = chap
     self.para = para
+    self.chap = chap
     self.conf = conf
   }
 }
 
-/// 一章（或内部标题）的元信息。
-public struct ScriptChapter: Codable, Hashable {
+/// 章索引：`lines` 中的闭区间。
+public struct ScriptChapter: Codable, Equatable {
   public var title: String
-  public var start: Double
-  public var end: Double
-  public var lines: [ScriptLine]
+  public var lineStart: Int
+  public var lineEnd: Int
 
-  public init(title: String, lines: [ScriptLine]) {
+  public init(title: String, lineStart: Int, lineEnd: Int) {
     self.title = title
-    self.lines = lines
-    self.start = lines.first?.t ?? 0
-    self.end = lines.last?.t ?? 0
-    if let first = lines.first {
-      let _ = first
-    }
+    self.lineStart = lineStart
+    self.lineEnd = lineEnd
+  }
+
+  enum CodingKeys: String, CodingKey {
+    case title
+    case lineStart = "line_start"
+    case lineEnd = "line_end"
   }
 }
 
-/// 头部统计，方便 UI 提示「对齐率低」。
-public struct ScriptStats: Codable, Hashable {
-  /// 对齐率：原文中成功对齐到识别结果的字符占比（0~1）
+/// 对齐质量统计。
+public struct ScriptStats: Codable, Equatable {
   public var coverage: Double
-  /// 总句数
+  public var interpolated: Int
+  public var chars: Int
   public var lines: Int
-  /// 对齐失败的句数（conf 低于阈值）
-  public var weak: Int
+  public var chapters: Int
+  public var paras: Int
+  public var lowConfLines: Int
 
-  public init(coverage: Double, lines: Int, weak: Int) {
+  public init(coverage: Double, interpolated: Int, chars: Int,
+              lines: Int, chapters: Int, paras: Int, lowConfLines: Int) {
     self.coverage = coverage
-    self.lines = lines
-    self.weak = weak
-  }
-}
-
-/// 产物模型，与 ssts 插件用的 script_*.json 保持语义一致：
-/// { cid, title, lines: [{t, x, para, chap, conf}], chapters, stats }
-public struct TranscriptScript: Codable, Hashable {
-  public var cid: String
-  public var title: String
-  public var lines: [ScriptLine]
-  public var chapters: [ScriptChapter]
-  public var stats: ScriptStats
-
-  public init(cid: String, title: String, lines: [ScriptLine], chapters: [ScriptChapter], stats: ScriptStats) {
-    self.cid = cid
-    self.title = title
+    self.interpolated = interpolated
+    self.chars = chars
     self.lines = lines
     self.chapters = chapters
-    self.stats = stats
+    self.paras = paras
+    self.lowConfLines = lowConfLines
   }
 
-  /// 二分查找当前时间对应的行号（最后一个 t <= time 的行）。
+  enum CodingKeys: String, CodingKey {
+    case coverage
+    case interpolated
+    case chars
+    case lines
+    case chapters
+    case paras
+    case lowConfLines = "low_conf_lines"
+  }
+}
+
+/// 一份完整文稿，可直接编码成 JSON 交给渲染层。
+public struct TranscriptScript: Codable, Equatable {
+  public var cid: String
+  public var title: String
+  public var dur: Double
+  public var source: String
+  public var stats: ScriptStats
+  public var chapters: [ScriptChapter]
+  public var lines: [ScriptLine]
+
+  public init(cid: String, title: String, dur: Double, source: String = "original-text",
+              stats: ScriptStats, chapters: [ScriptChapter], lines: [ScriptLine]) {
+    self.cid = cid
+    self.title = title
+    self.dur = dur
+    self.source = source
+    self.stats = stats
+    self.chapters = chapters
+    self.lines = lines
+  }
+
+  /// 二分查找：返回 `time` 时刻应高亮的行号；早于首行返回 0，晚于末行返回 -1。
   public func index(at time: Double) -> Int {
-    guard !lines.isEmpty else { return 0 }
-    var lo = 0
-    var hi = lines.count - 1
+    guard !lines.isEmpty else { return -1 }
     if time < lines[0].t { return 0 }
-    while lo < hi {
-      let mid = (lo + hi + 1) / 2
-      if lines[mid].t <= time { lo = mid } else { hi = mid - 1 }
+    var low = 0
+    var high = lines.count - 1
+    while low <= high {
+      let mid = (low + high) / 2
+      if lines[mid].t <= time {
+        low = mid + 1
+      } else {
+        high = mid - 1
+      }
     }
-    return lo
+    return high
   }
 }
