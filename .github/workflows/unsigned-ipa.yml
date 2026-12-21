@@ -1,4 +1,4 @@
-name: Build unsigned IPA (iOS 16 baseline)
+name: Build online-sources IPA
 
 on:
   workflow_dispatch:
@@ -8,15 +8,34 @@ on:
 permissions:
   contents: write
 
+defaults:
+  run:
+    working-directory: src
+
 jobs:
   build:
     runs-on: macos-15
     timeout-minutes: 300
     steps:
-      - uses: actions/checkout@v4
+      - name: Checkout overlay (our sources)
+        uses: actions/checkout@v4
+        with:
+          ref: ci-ios16
+          path: overlay
+
+      - name: Checkout upstream tag 5.9.1
+        uses: actions/checkout@v4
         with:
           ref: 5.9.1
+          path: src
           fetch-depth: 0
+
+      - name: Overlay sources
+        run: |
+          set -euo pipefail
+          rsync -a ../overlay/overlay/ ./
+          find BookPlayer/OnlineSources -name '*.swift' | sort
+          cp ../overlay/ci/patch_sources.rb ./patch_sources.rb
 
       - name: Select Xcode (prefer 16.x)
         run: |
@@ -68,6 +87,21 @@ jobs:
               print('patched:', p)
           PY
 
+      - name: Attach overlay sources to project
+        run: ruby patch_sources.rb
+
+      - name: Add privacy usage descriptions
+        run: |
+          python3 - <<'PY'
+          import plistlib, pathlib
+          p = pathlib.Path('BookPlayer/Info.plist')
+          data = plistlib.loads(p.read_bytes())
+          data['NSSpeechRecognitionUsageDescription'] = '用于把音频离线识别成文字，并与原文逐句对齐显示。识别在本机完成。'
+          data['NSMicrophoneUsageDescription'] = '用于录制现场音频并生成文稿。'
+          p.write_bytes(plistlib.dumps(data))
+          print('usage keys ok')
+          PY
+
       - name: Resolve packages
         run: xcodebuild -resolvePackageDependencies -project BookPlayer.xcodeproj -scheme BookPlayer
 
@@ -84,39 +118,60 @@ jobs:
           code=$?
           echo "build_exit=$code" >> "$GITHUB_OUTPUT"
           echo "=== build exit: $code ==="
-          grep -n -E "error:|BUILD FAILED" "$LOG" | head -30
+          grep -n -E "error:|BUILD FAILED" "$LOG" | head -40
+          tail -n 30 "$LOG"
           exit 0
+
+      - name: Publish build log on failure
+        if: steps.build.outputs.build_exit != '0'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set +e
+          LOG="$RUNNER_TEMP/xcodebuild.log"
+          OUT="$RUNNER_TEMP/build-ci.log"
+          {
+            echo "build_exit=${{ steps.build.outputs.build_exit }}"
+            echo '=== errors ==='
+            grep -n -E "error:|fatal error|The following build commands failed" "$LOG" | head -80
+            echo '=== tail 120 ==='
+            tail -n 120 "$LOG"
+          } > "$OUT" 2>&1
+          B64=$(base64 < "$OUT" | tr -d '\n')
+          SHA=$(gh api "/repos/$GITHUB_REPOSITORY/contents/ci-logs/build.log?ref=ci-ios16" --jq .sha 2>/dev/null)
+          if [ -n "$SHA" ]; then
+            printf '{"message":"ci log [skip ci]","branch":"ci-ios16","content":"%s","sha":"%s"}' "$B64" "$SHA" > "$RUNNER_TEMP/p.json"
+          else
+            printf '{"message":"ci log [skip ci]","branch":"ci-ios16","content":"%s"}' "$B64" > "$RUNNER_TEMP/p.json"
+          fi
+          gh api -X PUT "/repos/$GITHUB_REPOSITORY/contents/ci-logs/build.log" --input "$RUNNER_TEMP/p.json"
+          exit 1
 
       - name: Package unsigned ipa
         run: |
           set -euo pipefail
-          echo '--- products ---'
-          ls -la build/Build/Products/Release-iphoneos/ || true
           APP="build/Build/Products/Release-iphoneos/BookPlayer.app"
-          if [ ! -d "$APP" ]; then echo "no product"; exit 1; fi
+          if [ ! -d "$APP" ]; then echo "no product"; ls build/Build/Products || true; exit 1; fi
           rm -rf out && mkdir -p out/Payload
           cp -R "$APP" out/Payload/
           cd out
-          zip -qry BookPlayer-5.9.1-unsigned.ipa Payload
-          ls -lh BookPlayer-5.9.1-unsigned.ipa
+          zip -qry BookPlayer-5.9.1-online-unsigned.ipa Payload
+          ls -lh BookPlayer-5.9.1-online-unsigned.ipa
           /usr/libexec/PlistBuddy -c 'Print :MinimumOSVersion' Payload/BookPlayer.app/Info.plist || true
-          /usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' Payload/BookPlayer.app/Info.plist || true
 
       - name: Publish to release via API
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           set -euxo pipefail
-          TAG=ios16-build
-          IPA=out/BookPlayer-5.9.1-unsigned.ipa
-          echo '--- existing releases ---'
-          gh release list --limit 10 || true
+          TAG=online-build
+          IPA=out/BookPlayer-5.9.1-online-unsigned.ipa
           if ! gh api "/repos/$GITHUB_REPOSITORY/releases/tags/$TAG" >/dev/null 2>&1; then
             gh api -X POST "/repos/$GITHUB_REPOSITORY/releases" \
               -f tag_name="$TAG" \
               -f target_commitish="ci-ios16" \
-              -f name="iOS16 unsigned IPA" \
-              -f body="BookPlayer 5.9.1 unsigned build, min iOS 16.0. Sign it yourself (Sideloadly / AltStore)." \
+              -f name="在线书源版 未签名 IPA" \
+              -f body="BookPlayer 5.9.1 + 书源插件 + 夸克网盘，未签名，min iOS 16.0。" \
               -F draft=false -F prerelease=false
           fi
           gh release upload "$TAG" "$IPA" --clobber
@@ -125,20 +180,6 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: BookPlayer-unsigned-ipa
-          path: out/BookPlayer-5.9.1-unsigned.ipa
+          name: BookPlayer-online-ipa
+          path: src/out/BookPlayer-5.9.1-online-unsigned.ipa
           if-no-files-found: warn
-
-      - name: Publish diagnostics on failure
-        if: failure()
-        env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: |
-          set +e
-          OUT="$RUNNER_TEMP/diag.txt"
-          { echo 'job failed'; gh release list --limit 10; ls -la out || true; } > "$OUT" 2>&1
-          B64=$(base64 < "$OUT" | tr -d '\n')
-          SHA=$(gh api "/repos/$GITHUB_REPOSITORY/contents/ci-logs/build.log?ref=ci-ios16" --jq .sha 2>/dev/null)
-          printf '{"message":"ci diag [skip ci]","branch":"ci-ios16","content":"%s","sha":"%s"}' "$B64" "$SHA" > "$RUNNER_TEMP/p.json"
-          gh api -X PUT "/repos/$GITHUB_REPOSITORY/contents/ci-logs/build.log" --input "$RUNNER_TEMP/p.json"
-          exit 1
