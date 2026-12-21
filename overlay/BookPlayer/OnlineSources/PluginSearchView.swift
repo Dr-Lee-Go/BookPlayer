@@ -2,6 +2,8 @@
 //  PluginSearchView.swift
 //  BookPlayer
 //
+//  单个书源的搜索 → 条目 → 音轨 → 下载
+//
 
 import SwiftUI
 
@@ -19,7 +21,7 @@ struct PluginSearchView: View {
   var body: some View {
     VStack(spacing: 0) {
       HStack(spacing: 8) {
-        TextField("输入关键词搜索", text: $keyword)
+        TextField("关键词（可留空）", text: $keyword)
           .textFieldStyle(.roundedBorder)
           .autocapitalization(.none)
           .disableAutocorrection(true)
@@ -31,7 +33,7 @@ struct PluginSearchView: View {
             Text("搜索")
           }
         }
-        .disabled(isSearching || keyword.trimmingCharacters(in: .whitespaces).isEmpty)
+        .disabled(isSearching)
       }
       .padding(12)
 
@@ -85,7 +87,6 @@ struct PluginSearchView: View {
 
   private func performSearch() {
     let query = keyword.trimmingCharacters(in: .whitespacesAndNewlines)
-    guard !query.isEmpty else { return }
     isSearching = true
     errorMessage = nil
     store.search(plugin: plugin, keyword: query) { result in
@@ -125,11 +126,14 @@ private struct TrackListView: View {
         }
         ForEach(tracks) { track in
           Button {
-            DownloadCenter.shared.enqueue(
-              url: URL(string: track.url) ?? URL(string: "https://invalid.local")!,
-              title: track.title,
-              headers: track.headers
-            )
+            if let url = URL(string: track.url) {
+              DownloadCenter.shared.enqueue(
+                url: url,
+                title: track.title,
+                headers: track.headers
+              )
+              PluginLog.shared.add("加入下载：\(track.title)")
+            }
           } label: {
             HStack {
               Text(track.title)
