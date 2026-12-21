@@ -1,5 +1,6 @@
 name: Build unsigned IPA (iOS 16 baseline)
 
+# 在 tag 5.9.1 代码上构建 iPhone 未签名 IPA（自动移除 watchOS 扩展 target）
 on:
   workflow_dispatch:
   push:
@@ -19,23 +20,51 @@ jobs:
           fetch-depth: 0
 
       - name: Select newest Xcode
-        id: xc
         run: |
           set -euo pipefail
-          ls -1d /Applications/Xcode*.app | sort -V
           XCODE=$(ls -1d /Applications/Xcode*.app | sort -V | tail -1)
-          echo "xcode=$XCODE" >> "$GITHUB_OUTPUT"
           sudo xcode-select -s "$XCODE/Contents/Developer"
-          xcodebuild -version | tee "$RUNNER_TEMP/toolchain.txt"
+          xcodebuild -version
 
-      - name: Ensure all platforms installed
+      - name: Ensure platforms
         run: |
           set +e
-          sudo xcodebuild -downloadAllPlatforms 2>&1 | tail -10
-          echo '--- sdks ---' | tee "$RUNNER_TEMP/sdks.txt"
-          xcrun --sdk iphoneos --show-sdk-version 2>&1 | tee -a "$RUNNER_TEMP/sdks.txt"
-          xcrun --sdk watchos --show-sdk-version 2>&1 | tee -a "$RUNNER_TEMP/sdks.txt"
-          cat "$RUNNER_TEMP/sdks.txt"
+          sudo xcodebuild -downloadPlatform iOS 2>&1 | tail -3
+          xcrun --sdk iphoneos --show-sdk-version
+
+      - name: Drop watchOS targets from project
+        run: |
+          set -euo pipefail
+          (gem list xcodeproj -i >/dev/null 2>&1) || gem install xcodeproj --no-document
+          python3 - <<'PY' > /tmp/watch_targets.txt
+          import re
+          p='BookPlayer.xcodeproj/project.pbxproj'
+          s=open(p,encoding='utf-8').read()
+          # 稳妥起见先不手改，只输出含 Watch 的 target 名字，由 ruby 处理
+          print('\n'.join(sorted(set(re.findall(r'name = (\w*Watch\w*);', s)))))
+          PY
+          cat /tmp/watch_targets.txt || true
+          ruby <<'RUBY'
+          require 'xcodeproj'
+          proj = Xcodeproj::Project.open('BookPlayer.xcodeproj')
+          watch = proj.targets.select { |t| t.name =~ /watch/i }
+          puts "watch targets: #{watch.map(&:name).join(', ')}"
+          main = proj.targets.find { |t| t.name == 'BookPlayer' } or abort('no BookPlayer target')
+          watch.each do |wt|
+            main.dependencies.select { |d| d.target == wt }.each(&:remove_from_project)
+            main.copy_files_build_phases.each do |ph|
+              ph.files.select { |f|
+                (f.file_ref && f.file_ref.path.to_s =~ /watch/i) ||
+                (f.file_ref && f.file_ref.name.to_s =~ /watch/i)
+              }.each { |f| f.remove_from_project }
+            end
+          end
+          watch.each(&:remove_from_project)
+          proj.save
+          puts "remaining targets: #{proj.targets.map(&:name).join(', ')}"
+          RUBY
+          echo '--- schemes ---'
+          xcodebuild -list -project BookPlayer.xcodeproj
 
       - name: Resolve packages
         run: xcodebuild -resolvePackageDependencies -project BookPlayer.xcodeproj -scheme BookPlayer
@@ -45,14 +74,12 @@ jobs:
         run: |
           set +e
           LOG="$RUNNER_TEMP/xcodebuild.log"
-          COMMON="-project BookPlayer.xcodeproj -scheme BookPlayer -configuration Release -derivedDataPath build CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="
-          xcodebuild $COMMON -destination 'generic/platform=iOS' clean build > "$LOG" 2>&1
+          xcodebuild -project BookPlayer.xcodeproj -scheme BookPlayer \
+            -configuration Release -destination 'generic/platform=iOS' \
+            -derivedDataPath build \
+            CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" \
+            clean build > "$LOG" 2>&1
           code=$?
-          if [ $code -ne 0 ]; then
-            echo "### retry: iphoneos sdk, app target only" | tee -a "$LOG"
-            xcodebuild -project BookPlayer.xcodeproj -target BookPlayer -configuration Release -sdk iphoneos -derivedDataPath build CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" clean build >> "$LOG" 2>&1
-            code=$?
-          fi
           echo "build_exit=$code" >> "$GITHUB_OUTPUT"
           echo "=== build exit: $code ==="
           grep -n -E "error:|BUILD FAILED|The following build commands failed" "$LOG" | head -60
@@ -69,14 +96,11 @@ jobs:
           OUT="$RUNNER_TEMP/build-ci.log"
           {
             echo "build_exit=${{ steps.build.outputs.build_exit }}"
-            echo "xcode=${{ steps.xc.outputs.xcode }}"
-            cat "$RUNNER_TEMP/toolchain.txt" "$RUNNER_TEMP/sdks.txt" 2>/dev/null
             echo '=== errors ==='
-            grep -n -E "error:|fatal error|The following build commands failed" "$LOG" | head -80
-            echo '=== tail 120 ==='
-            tail -n 120 "$LOG"
+            grep -n -E "error:|fatal error|The following build commands failed" "$LOG" | head -60
+            echo '=== tail 100 ==='
+            tail -n 100 "$LOG"
           } > "$OUT" 2>&1
-          wc -c "$OUT"
           B64=$(base64 < "$OUT" | tr -d '\n')
           SHA=$(gh api "/repos/$GITHUB_REPOSITORY/contents/ci-logs/build.log?ref=ci-ios16" --jq .sha 2>/dev/null)
           if [ -n "$SHA" ]; then
@@ -91,7 +115,7 @@ jobs:
         run: |
           set -euo pipefail
           APP=$(ls -d build/Build/Products/Release-iphoneos/BookPlayer.app 2>/dev/null | head -1)
-          if [ -z "$APP" ] || [ ! -d "$APP" ]; then echo "no product"; ls build/Build/Products || true; exit 1; fi
+          if [ -z "$APP" ]; then echo "no product"; ls build/Build/Products || true; exit 1; fi
           mkdir -p out/Payload
           cp -R "$APP" out/Payload/
           cd out
