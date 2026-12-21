@@ -44,16 +44,19 @@ jobs:
 
       - name: Select Xcode (prefer 16.x)
         run: |
+          set -euo pipefail
           ls -d /Applications/Xcode*.app || true
           PICK=$(ls -d /Applications/Xcode_16*.app 2>/dev/null | sort -V | tail -1 || true)
           if [ -z "$PICK" ]; then PICK=$(ls -d /Applications/Xcode*.app | sort -V | tail -1); fi
           echo "Using $PICK"
+          echo "XCODE_PATH=$PICK" >> "$GITHUB_ENV"
           sudo xcode-select -s "$PICK"
           xcodebuild -version
 
       - name: Ensure iOS platform
         run: |
-          sudo xcodebuild -downloadPlatform iOS || sudo xcodebuild -downloadPlatform iOS
+          set -euo pipefail
+          xcodebuild -showsdks | grep -i iphoneos || sudo xcodebuild -downloadPlatform iOS
           xcodebuild -showsdks | grep -i iphoneos || true
 
       - name: Drop watchOS targets
@@ -125,44 +128,31 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          set -euo pipefail
-          {
-            echo "build_exit=65"
-            echo "=== errors ==="
-            grep -n -B1 -A3 'error: ' /tmp/build.log | head -n 400 || true
-            echo "=== tail 120 ==="
-            tail -n 120 /tmp/build.log || true
-          } > /tmp/summary.log
-          B64=$(base64 < /tmp/summary.log | tr -d '\n')
-          SHA=$(curl -s -H "Authorization: Bearer $GH_TOKEN" \
-            "https://api.github.com/repos/$GITHUB_REPOSITORY/contents/ci-logs/build.log?ref=ci-ios16" \
-            | python3 -c 'import sys,json;d=json.load(sys.stdin);print(d.get("sha",""))')
-          if [ -n "$SHA" ]; then
-            python3 - "$SHA" <<'PY'
-          import json, os, sys, base64
-          payload = {
-              "message": "ci: build log",
-              "content": os.environ["B64"],
-              "sha": sys.argv[1],
-              "branch": "ci-ios16",
-          }
-          open("/tmp/payload.json", "w").write(json.dumps(payload))
-          PY
-            curl -s -X PUT -H "Authorization: Bearer $GH_TOKEN" \
-              -H "Accept: application/vnd.github+json" \
-              "https://api.github.com/repos/$GITHUB_REPOSITORY/contents/ci-logs/build.log" \
-              --input /tmp/payload.json > /dev/null || true
-          else
-            python3 - <<'PY'
-          import json, os
-          payload = {"message": "ci: build log", "content": os.environ["B64"], "branch": "ci-ios16"}
-          open("/tmp/payload.json", "w").write(json.dumps(payload))
-          PY
-            curl -s -X PUT -H "Authorization: Bearer $GH_TOKEN" \
-              -H "Accept: application/vnd.github+json" \
-              "https://api.github.com/repos/$GITHUB_REPOSITORY/contents/ci-logs/build.log" \
-              --input /tmp/payload.json > /dev/null || true
-          fi
+          grep -n -B1 -A3 'error: ' /tmp/build.log | head -n 200 > /tmp/summary.log || true
+          tail -n 80 /tmp/build.log >> /tmp/summary.log || true
+          { echo "build_exit=65"; echo "=== errors ==="; cat /tmp/summary.log; } > /tmp/final.log
+          python3 - <<'PYEOF'
+          import json, os, base64, urllib.request
+
+          token = os.environ["GH_TOKEN"]
+          repo = os.environ["GITHUB_REPOSITORY"]
+          url = f"https://api.github.com/repos/{repo}/contents/ci-logs/build.log"
+          data = open("/tmp/final.log", "rb").read()
+          payload = {"message": "ci: build log", "content": base64.b64encode(data).decode(), "branch": "ci-ios16"}
+          try:
+              req = urllib.request.Request(url + "?ref=ci-ios16", headers={"Authorization": f"Bearer {token}"})
+              with urllib.request.urlopen(req) as resp:
+                  payload["sha"] = json.load(resp).get("sha")
+          except Exception as exc:
+              print("no previous log", exc)
+          req = urllib.request.Request(url, data=json.dumps(payload).encode(), method="PUT",
+                                       headers={"Authorization": f"Bearer {token}", "Accept": "application/vnd.github+json"})
+          try:
+              with urllib.request.urlopen(req) as resp:
+                  print("log uploaded", resp.status)
+          except Exception as exc:
+              print("log upload failed", exc)
+          PYEOF
 
       - name: Package unsigned ipa
         run: |
@@ -190,7 +180,7 @@ jobs:
               -f tag_name="$TAG" \
               -f target_commitish="ci-ios16" \
               -f name="在线书源版 未签名 IPA" \
-              -f body="BookPlayer 5.9.1 + 书源插件 + 夸克网盘 + 才识文稿，未签名，min iOS 16.0。" \
+              -f body="BookPlayer 5.9.1 + 书源插件 + 夸克网盘 + 音频文稿，未签名，min iOS 16.0。" \
               -F draft=false -F prerelease=false
           fi
           gh release upload "$TAG" "$IPA" --clobber
