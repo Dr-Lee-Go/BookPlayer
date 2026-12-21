@@ -22,87 +22,35 @@ struct PluginsView: View {
 
   var body: some View {
     List {
-      Section {
-        if store.plugins.isEmpty {
-          Text("还没有书源。点右上角「+」导入插件包（zip/.jdr）；左滑某个插件可以「自检」。")
-            .font(.footnote)
-            .foregroundColor(.secondary)
-        } else {
-          ForEach(store.plugins) { plugin in
-            NavigationLink {
-              PluginSearchView(plugin: plugin)
-            } label: {
-              PluginRow(plugin: plugin)
-            }
-            .swipeActions(edge: .trailing, allowsFullSwipe: false) {
-              Button(role: .destructive) {
-                store.remove(plugin)
-              } label: {
-                Label("删除", systemImage: "trash")
-              }
-              Button {
-                store.selfTest(plugin: plugin)
-                showReport = true
-              } label: {
-                Label("自检", systemImage: "stethoscope")
-              }
-              .tint(.blue)
-            }
-          }
-        }
-      } header: {
-        Text("已安装书源")
-      } footer: {
-        Text("插件包结构：manifest.json + main.js（可打包为 zip 并改名 .jdr）。脚本实现 search(keyword)；有目录时实现 tracks(id)。左滑可自检或删除。")
-      }
-
-      Section("诊断") {
-        Button {
-          guard let first = store.plugins.first else {
-            alertMessage = "还没有插件可自检"
-            showAlert = true
-            return
-          }
-          store.selfTest(plugin: first)
+      InstalledPluginsSection(
+        plugins: store.plugins,
+        onDelete: { plugin in
+          store.remove(plugin)
+        },
+        onSelfTest: { plugin in
+          store.selfTest(plugin: plugin)
           showReport = true
-        } label: {
-          HStack {
-            Image(systemName: "stethoscope")
-            Text("运行自检（\(store.plugins.first?.manifest.name ?? "无插件")）")
-            Spacer()
-            if store.isSelfTesting { ProgressView() }
-          }
         }
-        .disabled(store.isSelfTesting)
+      )
 
-        Button {
-          showLog = true
-        } label: {
-          HStack {
-            Image(systemName: "text.alignleft")
-            Text("查看运行日志（\(log.entries.count) 条）")
-          }
-        }
-      }
+      DiagnosticsSection(
+        firstName: store.plugins.first?.manifest.name,
+        logCount: log.entries.count,
+        isTesting: store.isSelfTesting,
+        onSelfTest: runFirstSelfTest,
+        onShowLog: { showLog = true }
+      )
     }
     .navigationTitle("书源")
-    .toolbar {
-      ToolbarItem(placement: .navigationBarTrailing) {
-        Menu {
-          Button("从文件安装插件包") { showImporter = true }
-          Button("从链接安装插件包") { showRemotePrompt = true }
-          Button("刷新列表") { store.reload() }
-        } label: {
-          Image(systemName: "plus.circle")
-        }
-      }
-    }
-    .fileImporter(isPresented: $showImporter, allowedContentTypes: [.item], allowsMultipleSelection: false) { result in
-      handleImport(result)
-    }
+    .toolbar { toolbarContent }
+    .fileImporter(
+      isPresented: $showImporter,
+      allowedContentTypes: [.item],
+      allowsMultipleSelection: false,
+      onCompletion: handleImport
+    )
     .sheet(isPresented: $showReport) {
-      ReportSheet(title: "自检报告",
-                  text: store.selfTestReport ?? (store.isSelfTesting ? "正在自检…" : "暂无报告"))
+      ReportSheet(title: "自检报告", text: reportText)
     }
     .sheet(isPresented: $showLog) {
       ReportSheet(title: "运行日志", text: log.dump.isEmpty ? "暂无日志" : log.dump)
@@ -123,6 +71,36 @@ struct PluginsView: View {
     }
   }
 
+  @ToolbarContentBuilder
+  private var toolbarContent: some ToolbarContent {
+    ToolbarItem(placement: .navigationBarTrailing) {
+      Menu {
+        Button("从文件安装插件包") { showImporter = true }
+        Button("从链接安装插件包") { showRemotePrompt = true }
+        Button("刷新列表") { store.reload() }
+      } label: {
+        Image(systemName: "plus.circle")
+      }
+    }
+  }
+
+  private var reportText: String {
+    if let report = store.selfTestReport {
+      return report
+    }
+    return store.isSelfTesting ? "正在自检…" : "暂无报告"
+  }
+
+  private func runFirstSelfTest() {
+    guard let first = store.plugins.first else {
+      alertMessage = "还没有插件可自检"
+      showAlert = true
+      return
+    }
+    store.selfTest(plugin: first)
+    showReport = true
+  }
+
   private func handleImport(_ result: Result<[URL], Error>) {
     switch result {
     case .success(let urls):
@@ -130,7 +108,8 @@ struct PluginsView: View {
       let scoped = url.startAccessingSecurityScopedResource()
       defer { if scoped { url.stopAccessingSecurityScopedResource() } }
       do {
-        let local = OSPaths.cache.appendingPathComponent("import-\(UUID().uuidString)-\(url.lastPathComponent)")
+        let local = OSPaths.cache
+          .appendingPathComponent("import-\(UUID().uuidString)-\(url.lastPathComponent)")
         if FileManager.default.fileExists(atPath: local.path) {
           try FileManager.default.removeItem(at: local)
         }
@@ -173,6 +152,88 @@ struct PluginsView: View {
   }
 }
 
+// MARK: - 已安装列表
+
+private struct InstalledPluginsSection: View {
+  let plugins: [InstalledPlugin]
+  let onDelete: (InstalledPlugin) -> Void
+  let onSelfTest: (InstalledPlugin) -> Void
+
+  var body: some View {
+    Section {
+      if plugins.isEmpty {
+        Text("还没有书源。点右上角「+」导入插件包（zip/.jdr）；左滑某个插件可以「自检」。")
+          .font(.footnote)
+          .foregroundColor(.secondary)
+      } else {
+        ForEach(plugins) { plugin in
+          row(for: plugin)
+        }
+      }
+    } header: {
+      Text("已安装书源")
+    } footer: {
+      Text("插件包结构：manifest.json + main.js（可打包为 zip 并改名 .jdr）。脚本实现 search(keyword)；有目录时实现 tracks(id)。左滑可自检或删除。")
+    }
+  }
+
+  private func row(for plugin: InstalledPlugin) -> some View {
+    NavigationLink {
+      PluginSearchView(plugin: plugin)
+    } label: {
+      PluginRow(plugin: plugin)
+    }
+    .swipeActions(edge: .trailing, allowsFullSwipe: false) {
+      Button(role: .destructive) {
+        onDelete(plugin)
+      } label: {
+        Label("删除", systemImage: "trash")
+      }
+      Button {
+        onSelfTest(plugin)
+      } label: {
+        Label("自检", systemImage: "stethoscope")
+      }
+      .tint(.blue)
+    }
+  }
+}
+
+// MARK: - 诊断
+
+private struct DiagnosticsSection: View {
+  let firstName: String?
+  let logCount: Int
+  let isTesting: Bool
+  let onSelfTest: () -> Void
+  let onShowLog: () -> Void
+
+  var body: some View {
+    Section("诊断") {
+      Button(action: onSelfTest) {
+        HStack {
+          Image(systemName: "stethoscope")
+          Text("运行自检（\(firstName ?? "无插件")）")
+          Spacer()
+          if isTesting {
+            ProgressView()
+          }
+        }
+      }
+      .disabled(isTesting)
+
+      Button(action: onShowLog) {
+        HStack {
+          Image(systemName: "text.alignleft")
+          Text("查看运行日志（\(logCount) 条）")
+        }
+      }
+    }
+  }
+}
+
+// MARK: - 行
+
 private struct PluginRow: View {
   let plugin: InstalledPlugin
 
@@ -180,30 +241,40 @@ private struct PluginRow: View {
     VStack(alignment: .leading, spacing: 4) {
       Text(plugin.manifest.name)
         .font(.body)
-      HStack(spacing: 8) {
-        if let version = plugin.manifest.version {
-          Text("v\(version)")
-        }
-        if let author = plugin.manifest.author, !author.isEmpty {
-          Text(author)
-        }
-        if plugin.manifest.requiresLogin {
-          Text("需登录")
-        }
-      }
-      .font(.caption)
-      .foregroundColor(.secondary)
-
-      if let description = plugin.manifest.description, !description.isEmpty {
-        Text(description)
-          .font(.caption2)
-          .foregroundColor(.secondary)
-          .lineLimit(2)
-      }
+      metaLine
+      descriptionLine
     }
     .padding(.vertical, 2)
   }
+
+  private var metaLine: some View {
+    HStack(spacing: 8) {
+      if let version = plugin.manifest.version {
+        Text("v\(version)")
+      }
+      if let author = plugin.manifest.author, !author.isEmpty {
+        Text(author)
+      }
+      if plugin.manifest.requiresLogin {
+        Text("需登录")
+      }
+    }
+    .font(.caption)
+    .foregroundColor(.secondary)
+  }
+
+  @ViewBuilder
+  private var descriptionLine: some View {
+    if let description = plugin.manifest.description, !description.isEmpty {
+      Text(description)
+        .font(.caption2)
+        .foregroundColor(.secondary)
+        .lineLimit(2)
+    }
+  }
 }
+
+// MARK: - 文本报告页
 
 struct ReportSheet: View {
   let title: String
