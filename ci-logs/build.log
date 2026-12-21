@@ -6,32 +6,27 @@ build_exit=65
 5127-/Users/runner/work/BookPlayer/BookPlayer/src/Shared/Artwork/AVAudioAssetImageDataProvider.swift:80:21: warning: 'commonMetadata' was deprecated in iOS 16.0: Use load(.commonMetadata) instead
 5128-        from: asset.commonMetadata,
 --
-5787-2026-12-21 07:27:55.597 appintentsnltrainingprocessor[15967:46079] Starting AppIntents SSU YAML Generation
-5788:2026-12-21 07:27:55.607 appintentsnltrainingprocessor[15967:46079] error: Unable to parse extract.actionsdata
-5789:2026-12-21 07:27:55.608 appintentsnltrainingprocessor[15967:46079] error: Unable to parse extract.actionsdata
-5790:2026-12-21 07:27:55.608 appintentsnltrainingprocessor[15967:46079] error: Unable to parse extract.actionsdata
-5791:2026-12-21 07:27:55.608 appintentsnltrainingprocessor[15967:46079] error: Unable to parse extract.actionsdata
-5792:2026-12-21 07:27:55.608 appintentsnltrainingprocessor[15967:46079] error: Unable to parse extract.actionsdata
-5793-2026-12-21 07:27:55.617 appintentsnltrainingprocessor[15967:46079] No AppShortcuts found - Skipping.
-5794-
-5795-GenerateDSYMFile /Users/runner/work/BookPlayer/BookPlayer/src/build/Build/Products/Release-iphoneos/BookPlayerIntents.appex.dSYM /Users/runner/work/BookPlayer/BookPlayer/src/build/Build/Products/Release-iphoneos/BookPlayerIntents.appex/BookPlayerIntents (in target 'BookPlayerIntents' from project 'BookPlayer')
+5803-2026-12-21 07:51:21.103 appintentsnltrainingprocessor[19546:54922] Starting AppIntents SSU YAML Generation
+5804:2026-12-21 07:51:21.119 appintentsnltrainingprocessor[19546:54922] error: Unable to parse extract.actionsdata
+5805:2026-12-21 07:51:21.119 appintentsnltrainingprocessor[19546:54922] error: Unable to parse extract.actionsdata
+5806:2026-12-21 07:51:21.119 appintentsnltrainingprocessor[19546:54922] error: Unable to parse extract.actionsdata
+5807:2026-12-21 07:51:21.119 appintentsnltrainingprocessor[19546:54922] error: Unable to parse extract.actionsdata
+5808:2026-12-21 07:51:21.119 appintentsnltrainingprocessor[19546:54922] error: Unable to parse extract.actionsdata
+5809-2026-12-21 07:51:21.135 appintentsnltrainingprocessor[19546:54922] No AppShortcuts found - Skipping.
+5810-
+5811-RegisterExecutionPolicyException /Users/runner/work/BookPlayer/BookPlayer/src/build/Build/Products/Release-iphoneos/BookPlayerIntents.appex (in target 'BookPlayerIntents' from project 'BookPlayer')
 --
 7355-^~~~~~~~~~~~~~~~~~~~
-7356:/Users/runner/work/BookPlayer/BookPlayer/src/BookPlayer/OnlineSources/PluginsView.swift:23:23: error: the compiler is unable to type-check this expression in reasonable time; try breaking up the expression into distinct sub-expressions
-7357-  var body: some View {
-7358-                      ^
-7359-
-/Users/runner/work/BookPlayer/BookPlayer/src/BookPlayer/Library/ItemList Screen/Views/AddButton.swift:30:10: warning: 'titleEdgeInsets' was deprecated in iOS 15.0: This property is ignored when using UIButtonConfiguration
-    self.titleEdgeInsets.left = distance
-         ^
-/Users/runner/work/BookPlayer/BookPlayer/src/BookPlayer/Services/DebugInformationFileActivityItemProvider.swift:12:13: warning: class 'DebugInformationFileActivityItemProvider' must restate inherited '@unchecked Sendable' conformance
-final class DebugInformationFileActivityItemProvider: UIActivityItemProvider {
-            ^
-                                                                            , @unchecked Sendable
-/Users/runner/work/BookPlayer/BookPlayer/src/BookPlayer/Services/BookmarksActivityItemProvider.swift:12:13: warning: class 'BookmarksActivityItemProvider' must restate inherited '@unchecked Sendable' conformance
-final class BookmarksActivityItemProvider: UIActivityItemProvider {
-            ^
-                                                                 , @unchecked Sendable
+7356:/Users/runner/work/BookPlayer/BookPlayer/src/BookPlayer/OnlineSources/PluginsView.swift:31:40: error: missing argument for parameter 'completion' in call
+7357-          store.selfTest(plugin: plugin)
+7358-                                       ^
+7359-                                       , completion: <#(String) -> Void#>
+--
+7362-       ^
+7363:/Users/runner/work/BookPlayer/BookPlayer/src/BookPlayer/OnlineSources/PluginsView.swift:100:33: error: missing argument for parameter 'completion' in call
+7364-    store.selfTest(plugin: first)
+7365-                                ^
+7366-                                , completion: <#(String) -> Void#>
 @__swiftmacro_10BookPlayer0034JellyfinLibraryGridViewswift_oeBCkfMX103_0_33_79D576B6C1FF9A573E9DB8328B70EE69Ll7PreviewfMf_.swift:20:21: warning: variable 'model' was never mutated; consider changing to 'let' constant
                 var model = MockJellyfinLibraryViewModel(data: .topLevel(libraryName: "Mock Library"))
                     ^
@@ -50,9 +45,20 @@ final class BookmarksActivityItemProvider: UIActivityItemProvider {
 /Users/runner/work/BookPlayer/BookPlayer/src/BookPlayer/Jellyfin/Library Screen/GridLayout/JellyfinLibraryGridView.swift:139:1: note: in expansion of macro 'Preview' here
 #Preview("folder") {
 ^~~~~~~~~~~~~~~~~~~~
-/Users/runner/work/BookPlayer/BookPlayer/src/BookPlayer/OnlineSources/PluginsView.swift:23:23: error: the compiler is unable to type-check this expression in reasonable time; try breaking up the expression into distinct sub-expressions
-  var body: some View {
-                      ^
+/Users/runner/work/BookPlayer/BookPlayer/src/BookPlayer/OnlineSources/PluginsView.swift:31:40: error: missing argument for parameter 'completion' in call
+          store.selfTest(plugin: plugin)
+                                       ^
+                                       , completion: <#(String) -> Void#>
+/Users/runner/work/BookPlayer/BookPlayer/src/BookPlayer/OnlineSources/PluginStore.swift:140:8: note: 'selfTest(plugin:keyword:completion:)' declared here
+  func selfTest(plugin: InstalledPlugin, keyword: String = "", completion: @escaping (String) -> Void) {
+       ^
+/Users/runner/work/BookPlayer/BookPlayer/src/BookPlayer/OnlineSources/PluginsView.swift:100:33: error: missing argument for parameter 'completion' in call
+    store.selfTest(plugin: first)
+                                ^
+                                , completion: <#(String) -> Void#>
+/Users/runner/work/BookPlayer/BookPlayer/src/BookPlayer/OnlineSources/PluginStore.swift:140:8: note: 'selfTest(plugin:keyword:completion:)' declared here
+  func selfTest(plugin: InstalledPlugin, keyword: String = "", completion: @escaping (String) -> Void) {
+       ^
 
 Failed frontend command:
 /Applications/Xcode_16.4.app/Contents/Developer/Toolchains/XcodeDefault.xctoolchain/usr/bin/swift-frontend -frontend -c -filelist /Users/runner/work/BookPlayer/BookPlayer/src/build/Build/Intermediates.noindex/BookPlayer.build/Release-iphoneos/BookPlayer.build/Objects-normal/arm64/sources-3 -supplementary-output-file-map /Users/runner/work/BookPlayer/BookPlayer/src/build/Build/Intermediates.noindex/BookPlayer.build/Release-iphoneos/BookPlayer.build/Objects-normal/arm64/supplementaryOutputs-11 -target arm64-apple-ios16.0 -Xllvm -aarch64-use-tbi -enable-objc-interop -stack-check -sdk /Applications/Xcode_16.4.app/Contents/Developer/Platforms/iPhoneOS.platform/Developer/SDKs/iPhoneOS18.5.sdk -I /Users/runner/work/BookPlayer/BookPlayer/src/build/Build/Products/Release-iphoneos -F /Users/runner/work/BookPlayer/BookPlayer/src/build/Build/Products/Release-iphoneos/PackageFrameworks -F /Users/runner/work/BookPlayer/BookPlayer/src/build/Build/Products/Release-iphoneos/PackageFrameworks -F /Users/runner/work/BookPlayer/BookPlayer/src/build/Build/Products/Release-iphoneos/PackageFrameworks -F /Users/runner/work/BookPlayer/BookPlayer/src/build/Build/Products/Release-iphoneos/PackageFrameworks -F /Users/runner/work/BookPlayer/BookPlayer/src/build/Build/Products/Release-iphoneos/PackageFrameworks -F /Users/runner/work/BookPlayer/BookPlayer/src/build/Build/Products/Release-iphoneos/PackageFrameworks -F /Users/runner/work/BookPlayer/BookPlayer/src/build/Build/Products/Release-iphoneos/PackageFrameworks -F /Users/runner/work/BookPlayer/BookPlayer/src/build/Build/Products/Release-iphoneos/PackageFrameworks -F /Users/runner/work/BookPlayer/BookPlayer/src/build/Build/Products/Release-iphoneos/PackageFrameworks -F /Users/runner/work/BookPlayer/BookPlayer/src/build/Build/Products/Release-iphoneos/PackageFrameworks -F /Users/runner/work/BookPlayer/BookPlayer/src/build/Build/Products/Release-iphoneos/PackageFrameworks -F /Users/runner/work/BookPlayer/BookPlayer/src/build/Build/Products/Release-iphoneos/PackageFrameworks -F /Users/runner/work/BookPlayer/BookPlayer/src/build/Build/Products/Release-iphoneos/PackageFrameworks -F /Users/runner/work/BookPlayer/BookPlayer/src/build/Build/Products/Release-iphoneos/PackageFrameworks -F /Users/runner/work/BookPlayer/BookPlayer/src/build/Build/Products/Release-iphoneos/PackageFrameworks -F /Users/runner/work/BookPlayer/BookPlayer/src/build/Build/Products/Release-iphoneos/PackageFrameworks -F /Users/runner/work/BookPlayer/BookPlayer/src/build/Build/Products/Release-iphoneos -F /Users/runner/work/BookPlayer/BookPlayer/src -no-color-diagnostics -g -debug-info-format\=dwarf -dwarf-version\=4 -module-cache-path /Users/runner/work/BookPlayer/BookPlayer/src/build/ModuleCache.noindex -profile-generate -profile-coverage-mapping -swift-version 5 -enforce-exclusivity\=checked -O -D RELEASE -serialize-debugging-options -const-gather-protocols-file /Users/runner/work/BookPlayer/BookPlayer/src/build/Build/Intermediates.noindex/BookPlayer.build/Release-iphoneos/BookPlayer.build/Objects-normal/arm64/BookPlayer_const_extract_protocols.json -enable-experimental-feature DebugDescriptionMacro -enable-bare-slash-regex -empty-abi-descriptor -validate-clang-modules-once -clang-build-session-file /Users/runner/work/BookPlayer/BookPlayer/src/build/ModuleCache.noindex/Session.modulevalidation -Xcc -working-directory -Xcc /Users/runner/work/BookPlayer/BookPlayer/src -resource-dir /Applications/Xcode_16.4.app/Contents/Developer/Toolchains/XcodeDefault.xctoolchain/usr/lib/swift -file-compilation-dir /Users/runner/work/BookPlayer/BookPlayer/src -Xcc -fmodule-map-file\=/Users/runner/work/BookPlayer/BookPlayer/src/build/Build/Intermediates.noindex/GeneratedModuleMaps-iphoneos/s2geometry.modulemap -Xcc -fmodule-map-file\=/Users/runner/work/BookPlayer/BookPlayer/src/build/Build/Intermediates.noindex/GeneratedModuleMaps-iphoneos/Bid.modulemap -Xcc -fmodule-map-file\=/Users/runner/work/BookPlayer/BookPlayer/src/build/Build/Intermediates.noindex/GeneratedModuleMaps-iphoneos/ZipArchive.modulemap -Xcc -ivfsstatcache -Xcc /Users/runner/work/BookPlayer/BookPlayer/src/build/SDKStatCaches.noindex/iphoneos18.5-22F76-a529daf784b3616c7c04a36aeb7f5c05.sdkstatcache -Xcc -I/Users/runner/work/BookPlayer/BookPlayer/src/build/Build/Intermediates.noindex/BookPlayer.build/Release-iphoneos/BookPlayer.build/swift-overrides.hmap -Xcc -iquote -Xcc /Users/runner/work/BookPlayer/BookPlayer/src/build/Build/Intermediates.noindex/BookPlayer.build/Release-iphoneos/BookPlayer.build/BookPlayer-generated-files.hmap -Xcc -I/Users/runner/work/BookPlayer/BookPlayer/src/build/Build/Intermediates.noindex/BookPlayer.build/Release-iphoneos/BookPlayer.build/BookPlayer-own-target-headers.hmap -Xcc -I/Users/runner/work/BookPlayer/BookPlayer/src/build/Build/Intermediates.noindex/BookPlayer.build/Release-iphoneos/BookPlayer.build/BookPlayer-all-non-framework-target-headers.hmap -Xcc -ivfsoverlay -Xcc /Users/runner/work/BookPlayer/BookPlayer/src/build/Build/Intermediates.noindex/BookPlayer.build/Release-iphoneos/BookPlayer-c97a60e77e1900e03a24cffa41099118-VFS-iphoneos/all-product-headers.yaml -Xcc -iquote -Xcc /Users/runner/work/BookPlayer/BookPlayer/src/build/Build/Intermediates.noindex/BookPlayer.build/Release-iphoneos/BookPlayer.build/BookPlayer-project-headers.hmap -Xcc -I/Users/runner/work/BookPlayer/BookPlayer/src/build/SourcePackages/checkouts/realm-core/src/external/s2 -Xcc -I/Users/runner/work/BookPlayer/BookPlayer/src/build/SourcePackages/checkouts/realm-core/src/external/IntelRDFPMathLib20U2/LIBRARY/src -Xcc -I/Users/runner/work/BookPlayer/BookPlayer/src/build/SourcePackages/checkouts/realm-core/src -Xcc -I/Users/runner/work/BookPlayer/BookPlayer/src/build/SourcePackages/checkouts/realm-swift/include -Xcc -I/Users/runner/work/BookPlayer/BookPlayer/src/build/SourcePackages/checkouts/ZipArchive/SSZipArchive/include -Xcc -I/Users/runner/work/BookPlayer/BookPlayer/src/build/Build/Products/Release-iphoneos/include -Xcc -I/Users/runner/work/BookPlayer/BookPlayer/src/build/Build/Intermediates.noindex/BookPlayer.build/Release-iphoneos/BookPlayer.build/DerivedSources-normal/arm64 -Xcc -I/Users/runner/work/BookPlayer/BookPlayer/src/build/Build/Intermediates.noindex/BookPlayer.build/Release-iphoneos/BookPlayer.build/DerivedSources/arm64 -Xcc -I/Users/runner/work/BookPlayer/BookPlayer/src/build/Build/Intermediates.noindex/BookPlayer.build/Release-iphoneos/BookPlayer.build/DerivedSources -module-name BookPlayer -frontend-parseable-output -disable-clang-spi -target-sdk-version 18.5 -target-sdk-name iphoneos18.5 -external-plugin-path /Applications/Xcode_16.4.app/Contents/Developer/Platforms/iPhoneOS.platform/Developer/usr/lib/swift/host/plugins\#/Applications/Xcode_16.4.app/Contents/Developer/Platforms/iPhoneOS.platform/Developer/usr/bin/swift-plugin-server -external-plugin-path /Applications/Xcode_16.4.app/Contents/Developer/Platforms/iPhoneOS.platform/Developer/usr/local/lib/swift/host/plugins\#/Applications/Xcode_16.4.app/Contents/Developer/Platforms/iPhoneOS.platform/Developer/usr/bin/swift-plugin-server -in-process-plugin-server-path /Applications/Xcode_16.4.app/Contents/Developer/Toolchains/XcodeDefault.xctoolchain/usr/lib/swift/host/libSwiftInProcPluginServer.dylib -plugin-path /Applications/Xcode_16.4.app/Contents/Developer/Toolchains/XcodeDefault.xctoolchain/usr/lib/swift/host/plugins -plugin-path /Applications/Xcode_16.4.app/Contents/Developer/Toolchains/XcodeDefault.xctoolchain/usr/local/lib/swift/host/plugins -enable-default-cmo -num-threads 3 -output-filelist /Users/runner/work/BookPlayer/BookPlayer/src/build/Build/Intermediates.noindex/BookPlayer.build/Release-iphoneos/BookPlayer.build/Objects-normal/arm64/outputs-3 -index-unit-output-path-filelist /Users/runner/work/BookPlayer/BookPlayer/src/build/Build/Intermediates.noindex/BookPlayer.build/Release-iphoneos/BookPlayer.build/Objects-normal/arm64/index-unit-outputs-3
@@ -68,16 +74,16 @@ LinkAssetCatalog /Users/runner/work/BookPlayer/BookPlayer/src/BookPlayer/Assets.
     cd /Users/runner/work/BookPlayer/BookPlayer/src
     builtin-linkAssetCatalog --thinned /Users/runner/work/BookPlayer/BookPlayer/src/build/Build/Intermediates.noindex/BookPlayer.build/Release-iphoneos/BookPlayer.build/assetcatalog_output/thinned --thinned-dependencies /Users/runner/work/BookPlayer/BookPlayer/src/build/Build/Intermediates.noindex/BookPlayer.build/Release-iphoneos/BookPlayer.build/assetcatalog_dependencies_thinned --thinned-info-plist-content /Users/runner/work/BookPlayer/BookPlayer/src/build/Build/Intermediates.noindex/BookPlayer.build/Release-iphoneos/BookPlayer.build/assetcatalog_generated_info.plist_thinned --unthinned /Users/runner/work/BookPlayer/BookPlayer/src/build/Build/Intermediates.noindex/BookPlayer.build/Release-iphoneos/BookPlayer.build/assetcatalog_output/unthinned --unthinned-dependencies /Users/runner/work/BookPlayer/BookPlayer/src/build/Build/Intermediates.noindex/BookPlayer.build/Release-iphoneos/BookPlayer.build/assetcatalog_dependencies_unthinned --unthinned-info-plist-content /Users/runner/work/BookPlayer/BookPlayer/src/build/Build/Intermediates.noindex/BookPlayer.build/Release-iphoneos/BookPlayer.build/assetcatalog_generated_info.plist_unthinned --output /Users/runner/work/BookPlayer/BookPlayer/src/build/Build/Products/Release-iphoneos/BookPlayer.app --plist-output /Users/runner/work/BookPlayer/BookPlayer/src/build/Build/Intermediates.noindex/BookPlayer.build/Release-iphoneos/BookPlayer.build/assetcatalog_generated_info.plist
 note: Emplaced /Users/runner/work/BookPlayer/BookPlayer/src/build/Build/Products/Release-iphoneos/BookPlayer.app/AppIcon60x60@2x.png (in target 'BookPlayer' from project 'BookPlayer')
-note: Emplaced /Users/runner/work/BookPlayer/BookPlayer/src/build/Build/Products/Release-iphoneos/BookPlayer.app/Assets.car (in target 'BookPlayer' from project 'BookPlayer')
 note: Emplaced /Users/runner/work/BookPlayer/BookPlayer/src/build/Build/Products/Release-iphoneos/BookPlayer.app/AppIcon76x76@2x~ipad.png (in target 'BookPlayer' from project 'BookPlayer')
+note: Emplaced /Users/runner/work/BookPlayer/BookPlayer/src/build/Build/Products/Release-iphoneos/BookPlayer.app/Assets.car (in target 'BookPlayer' from project 'BookPlayer')
 
-note: Disabling previews because SWIFT_VERSION is set and SWIFT_OPTIMIZATION_LEVEL=-Owholemodule, expected -Onone (in target 'RealmCore' from project 'RealmDatabase')
 note: Disabling previews because SWIFT_VERSION is set and SWIFT_OPTIMIZATION_LEVEL=-Owholemodule, expected -Onone (in target 's2geometry' from project 'RealmDatabase')
 note: Disabling previews because SWIFT_VERSION is set and SWIFT_OPTIMIZATION_LEVEL=-Owholemodule, expected -Onone (in target 'ZipArchive' from project 'ZipArchive')
 note: Disabling previews because SWIFT_VERSION is set and SWIFT_OPTIMIZATION_LEVEL=-Owholemodule, expected -Onone (in target 'URLQueryEncoder' from project 'URLQueryEncoder')
 note: Disabling previews because SWIFT_VERSION is set and SWIFT_OPTIMIZATION_LEVEL=-Owholemodule, expected -Onone (in target 'Themeable' from project 'Themeable')
 note: Disabling previews because SWIFT_VERSION is set and SWIFT_OPTIMIZATION_LEVEL=-Owholemodule, expected -Onone (in target 'RevenueCat' from project 'RevenueCat')
 note: Disabling previews because SWIFT_VERSION is set and SWIFT_OPTIMIZATION_LEVEL=-Owholemodule, expected -Onone (in target 'RealmSwift' from project 'Realm')
+note: Disabling previews because SWIFT_VERSION is set and SWIFT_OPTIMIZATION_LEVEL=-Owholemodule, expected -Onone (in target 'RealmCore' from project 'RealmDatabase')
 note: Disabling previews because SWIFT_VERSION is set and SWIFT_OPTIMIZATION_LEVEL=-Owholemodule, expected -Onone (in target 'Realm' from project 'Realm')
 note: Disabling previews because SWIFT_VERSION is set and SWIFT_OPTIMIZATION_LEVEL=-Owholemodule, expected -Onone (in target 'MarqueeLabel' from project 'MarqueeLabel')
 note: Disabling previews because SWIFT_VERSION is set and SWIFT_OPTIMIZATION_LEVEL=-Owholemodule, expected -Onone (in target 'Kingfisher' from project 'Kingfisher')
