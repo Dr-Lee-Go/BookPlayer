@@ -62,15 +62,45 @@ jobs:
       - name: Drop watchOS targets
         run: |
           set -euo pipefail
-          ruby -e '
-            require "xcodeproj"
-            project = Xcodeproj::Project.open("BookPlayer.xcodeproj")
-            project.targets.select { |t| t.platform_name.to_s.downcase.include?("watch") }.each do |t|
-              puts "removing target #{t.name}"
-              t.remove_from_project
+          cat > /tmp/strip_watch.rb <<'RUBY'
+          require "xcodeproj"
+
+          project = Xcodeproj::Project.open("BookPlayer.xcodeproj")
+
+          watch_targets = project.targets.select { |t| t.platform_name.to_s.downcase.include?("watch") }
+          watch_names = watch_targets.map(&:name)
+          puts "watch targets: #{watch_names.inspect}"
+
+          project.targets.each do |target|
+            target.build_phases.dup.each do |phase|
+              if phase.is_a?(Xcodeproj::Project::Object::PBXCopyFilesBuildPhase)
+                dst = phase.dst_path.to_s
+                name = phase.name.to_s
+                if dst.downcase.include?("watch") || name.downcase.include?("watch")
+                  puts "removing copy phase '#{name}' dst='#{dst}' from #{target.name}"
+                  target.build_phases.delete(phase)
+                end
+              end
             end
-            project.save
-          '
+
+            target.dependencies.dup.each do |dep|
+              dep_name = dep.target ? dep.target.name : ""
+              if watch_names.include?(dep_name) || dep_name.to_s.downcase.include?("watch")
+                puts "removing dependency #{dep_name} from #{target.name}"
+                target.dependencies.delete(dep)
+              end
+            end
+          end
+
+          watch_targets.each do |target|
+            puts "removing target #{target.name}"
+            target.remove_from_project
+          end
+
+          project.save
+          RUBY
+          ruby /tmp/strip_watch.rb
+          grep -c 'Watch' BookPlayer.xcodeproj/project.pbxproj || true
 
       - name: Patch SwiftUICore imports
         run: |
