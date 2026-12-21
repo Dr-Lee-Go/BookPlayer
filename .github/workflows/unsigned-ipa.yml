@@ -1,7 +1,5 @@
 name: Build unsigned IPA (iOS 16 baseline)
 
-# 在 tag 5.9.1 的代码上无签名构建，产物发到 Release。
-# 失败时通过 GitHub API 把 xcodebuild 日志写回 ci-ios16 分支。
 on:
   workflow_dispatch:
   push:
@@ -13,7 +11,7 @@ permissions:
 jobs:
   build:
     runs-on: macos-15
-    timeout-minutes: 180
+    timeout-minutes: 240
     steps:
       - uses: actions/checkout@v4
         with:
@@ -31,11 +29,14 @@ jobs:
           xcodebuild -version | tee "$RUNNER_TEMP/toolchain.txt"
           xcrun --sdk iphoneos --show-sdk-version | tee -a "$RUNNER_TEMP/toolchain.txt"
 
-      - name: Ensure iOS platform installed
+      - name: Ensure iOS and watchOS platforms installed
         run: |
           set +e
-          sudo xcodebuild -downloadPlatform iOS 2>&1 | tail -10
-          xcrun --sdk iphoneos --show-sdk-version
+          sudo xcodebuild -downloadPlatform iOS 2>&1 | tail -5
+          sudo xcodebuild -downloadPlatform watchOS 2>&1 | tail -5
+          echo '--- sdks ---'
+          xcodebuild -showsdks | grep -E 'ios|watchos' || true
+          ls /Applications/$(basename $(dirname $(dirname $(xcode-select -p)))).app/Contents/Developer/Platforms || true
 
       - name: Resolve packages
         run: xcodebuild -resolvePackageDependencies -project BookPlayer.xcodeproj -scheme BookPlayer
