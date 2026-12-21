@@ -28,7 +28,7 @@ struct PluginsView: View {
           store.remove(plugin)
         },
         onSelfTest: { plugin in
-          store.selfTest(plugin: plugin)
+          store.selfTest(plugin: plugin) { _ in }
           showReport = true
         }
       )
@@ -97,7 +97,7 @@ struct PluginsView: View {
       showAlert = true
       return
     }
-    store.selfTest(plugin: first)
+    store.selfTest(plugin: first) { _ in }
     showReport = true
   }
 
