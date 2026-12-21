@@ -1,6 +1,5 @@
 name: Build unsigned IPA (iOS 16 baseline)
 
-# 在 tag 5.9.1 代码上构建 iPhone 未签名 IPA
 on:
   workflow_dispatch:
   push:
@@ -19,20 +18,23 @@ jobs:
           ref: 5.9.1
           fetch-depth: 0
 
-      - name: Select newest Xcode
+      - name: Select Xcode (prefer 16.x)
         run: |
           set -euo pipefail
-          XCODE=$(ls -1d /Applications/Xcode*.app | sort -V | tail -1)
+          ls -1d /Applications/Xcode*.app | sort -V
+          XCODE=$(ls -1d /Applications/Xcode_16*.app 2>/dev/null | sort -V | tail -1)
+          if [ -z "$XCODE" ]; then XCODE=$(ls -1d /Applications/Xcode*.app | sort -V | tail -1); fi
+          echo "using $XCODE"
           sudo xcode-select -s "$XCODE/Contents/Developer"
           xcodebuild -version
 
-      - name: Ensure platforms
+      - name: Ensure iOS platform
         run: |
           set +e
           sudo xcodebuild -downloadPlatform iOS 2>&1 | tail -3
           xcrun --sdk iphoneos --show-sdk-version
 
-      - name: Drop watchOS targets from project
+      - name: Drop watchOS targets
         run: |
           set -euo pipefail
           (gem list xcodeproj -i >/dev/null 2>&1) || gem install xcodeproj --no-document
@@ -53,17 +55,26 @@ jobs:
           puts "remaining targets: #{proj.targets.map(&:name).join(', ')}"
           RUBY
 
-      - name: Patch Xcode 26 incompatibilities
+      - name: Patch SwiftUICore imports with python
         run: |
-          set -euo pipefail
-          echo '--- before ---'
-          grep -rn 'import SwiftUICore' --include='*.swift' . | head -20 || true
-          grep -rl 'import SwiftUICore' --include='*.swift' . | while read -r f; do
-            /usr/bin/sed -i '' 's/^import SwiftUICore$/import SwiftUI/' "$f"
-            echo "patched: $f"
-          done
-          echo '--- after ---'
-          grep -rn 'import SwiftUICore' --include='*.swift' . | head -20 || true
+          python3 - <<'PY'
+          import pathlib
+          hits = 0
+          for p in pathlib.Path('.').rglob('*.swift'):
+            try:
+              s = p.read_text(encoding='utf-8')
+            except Exception:
+              continue
+            if 'SwiftUICore' in s:
+              p.write_text(s.replace('import SwiftUICore', 'import SwiftUI'), encoding='utf-8')
+              hits += 1
+              print('patched:', p)
+          print('patched files:', hits)
+          f = pathlib.Path('BookPlayer/Utils/Views/NavigationLazyView.swift')
+          print('--- after patch ---')
+          print('\n'.join(l for l in f.read_text().splitlines() if 'import' in l))
+          assert 'SwiftUICore' not in f.read_text(), 'patch failed'
+          PY
 
       - name: Resolve packages
         run: xcodebuild -resolvePackageDependencies -project BookPlayer.xcodeproj -scheme BookPlayer
@@ -95,6 +106,7 @@ jobs:
           OUT="$RUNNER_TEMP/build-ci.log"
           {
             echo "build_exit=${{ steps.build.outputs.build_exit }}"
+            xcodebuild -version
             echo '=== errors ==='
             grep -n -E "error:|fatal error|The following build commands failed" "$LOG" | head -80
             echo '=== tail 120 ==='
@@ -103,9 +115,9 @@ jobs:
           B64=$(base64 < "$OUT" | tr -d '\n')
           SHA=$(gh api "/repos/$GITHUB_REPOSITORY/contents/ci-logs/build.log?ref=ci-ios16" --jq .sha 2>/dev/null)
           if [ -n "$SHA" ]; then
-            printf '{"message":"ci: build log [skip ci]","branch":"ci-ios16","content":"%s","sha":"%s"}' "$B64" "$SHA" > "$RUNNER_TEMP/p.json"
+            printf '{"message":"ci log [skip ci]","branch":"ci-ios16","content":"%s","sha":"%s"}' "$B64" "$SHA" > "$RUNNER_TEMP/p.json"
           else
-            printf '{"message":"ci: build log [skip ci]","branch":"ci-ios16","content":"%s"}' "$B64" > "$RUNNER_TEMP/p.json"
+            printf '{"message":"ci log [skip ci]","branch":"ci-ios16","content":"%s"}' "$B64" > "$RUNNER_TEMP/p.json"
           fi
           gh api -X PUT "/repos/$GITHUB_REPOSITORY/contents/ci-logs/build.log" --input "$RUNNER_TEMP/p.json"
           exit 1
@@ -129,8 +141,7 @@ jobs:
           set -euo pipefail
           gh release view ios16-build >/dev/null 2>&1 || \
             gh release create ios16-build --target 5.9.1 \
-              --title "iOS16 unsigned IPA" \
-              --notes "BookPlayer 5.9.1 unsigned build, min iOS 16.0."
+              --title "iOS16 unsigned IPA" --notes "BookPlayer 5.9.1 unsigned, min iOS 16.0."
           gh release upload ios16-build out/BookPlayer-5.9.1-unsigned.ipa --clobber
 
       - uses: actions/upload-artifact@v4
