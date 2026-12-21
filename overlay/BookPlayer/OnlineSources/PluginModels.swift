@@ -2,6 +2,9 @@
 //  PluginModels.swift
 //  BookPlayer
 //
+//  插件包数据结构（manifest.json / 搜索结果 / 音轨）
+//  字段名做了兼容：id / book_id / url、url / play_url / src 等都能识别
+//
 
 import Foundation
 
@@ -28,6 +31,40 @@ struct PluginManifest: Codable, Identifiable, Hashable {
   var requiresLogin: Bool {
     login ?? false
   }
+
+  enum CodingKeys: String, CodingKey {
+    case id, name, version, author, entry, description, website, login, capabilities
+  }
+
+  init(id: String, name: String, version: String? = nil, author: String? = nil,
+       entry: String? = nil, description: String? = nil, website: String? = nil,
+       login: Bool? = nil, capabilities: [String]? = nil) {
+    self.id = id
+    self.name = name
+    self.version = version
+    self.author = author
+    self.entry = entry
+    self.description = description
+    self.website = website
+    self.login = login
+    self.capabilities = capabilities
+  }
+
+  /// 兼容只写了 name、缺 id 的不规范包
+  init(from decoder: Decoder) throws {
+    let container = try decoder.container(keyedBy: CodingKeys.self)
+    let rawID = try container.decodeIfPresent(String.self, forKey: .id) ?? ""
+    let rawName = try container.decodeIfPresent(String.self, forKey: .name) ?? ""
+    self.id = rawID.isEmpty ? (rawName.isEmpty ? UUID().uuidString : rawName) : rawID
+    self.name = rawName.isEmpty ? self.id : rawName
+    self.version = try container.decodeIfPresent(String.self, forKey: .version)
+    self.author = try container.decodeIfPresent(String.self, forKey: .author)
+    self.entry = try container.decodeIfPresent(String.self, forKey: .entry)
+    self.description = try container.decodeIfPresent(String.self, forKey: .description)
+    self.website = try container.decodeIfPresent(String.self, forKey: .website)
+    self.login = try container.decodeIfPresent(Bool.self, forKey: .login)
+    self.capabilities = try container.decodeIfPresent([String].self, forKey: .capabilities)
+  }
 }
 
 struct PluginSearchItem: Identifiable, Hashable {
@@ -38,14 +75,24 @@ struct PluginSearchItem: Identifiable, Hashable {
   let detail: String
 
   init?(json: [String: Any]) {
-    guard let rawID = json["id"].map({ String(describing: $0) }), !rawID.isEmpty, rawID != "<null>" else {
-      return nil
+    func text(_ keys: [String]) -> String {
+      for key in keys {
+        if let value = json[key] as? String, !value.isEmpty { return value }
+        if let value = json[key] as? Int { return String(value) }
+        if let value = json[key] as? Double { return String(Int(value)) }
+      }
+      return ""
     }
+
+    let rawID = text(["id", "book_id", "bookId", "bid", "url", "bookUrl", "href", "token", "key"])
+    guard !rawID.isEmpty else { return nil }
+
     self.id = rawID
-    self.title = (json["title"] as? String) ?? (json["name"] as? String) ?? rawID
-    self.author = (json["author"] as? String) ?? ""
-    self.cover = (json["cover"] as? String) ?? (json["pic"] as? String) ?? ""
-    self.detail = (json["description"] as? String) ?? (json["desc"] as? String) ?? ""
+    let title = text(["title", "name", "bookName", "book_name"])
+    self.title = title.isEmpty ? rawID : title
+    self.author = text(["author", "writer", "authorName", "author_name"])
+    self.cover = text(["cover", "pic", "coverUrl", "cover_url", "image", "img"])
+    self.detail = text(["description", "desc", "intro", "summary", "lastChapter", "category"])
   }
 }
 
@@ -56,11 +103,31 @@ struct PluginTrack: Identifiable, Hashable {
   let headers: [String: String]
 
   init?(json: [String: Any], index: Int) {
-    guard let rawURL = json["url"] as? String, !rawURL.isEmpty else { return nil }
-    self.url = rawURL
-    self.title = (json["title"] as? String) ?? (json["name"] as? String) ?? "第\(index + 1)集"
-    let rawID = json["id"].map({ String(describing: $0) }) ?? ""
-    self.id = (rawID.isEmpty || rawID == "<null>") ? "\(index)-\(rawURL.hashValue)" : rawID
+    func text(_ keys: [String]) -> String {
+      for key in keys {
+        if let value = json[key] as? String, !value.isEmpty { return value }
+        if let value = json[key] as? Int { return String(value) }
+      }
+      return ""
+    }
+
+    var resolvedURL = text(["url", "play_url", "playUrl", "src", "link", "audio", "audioUrl", "audio_url", "mp3"])
+    if resolvedURL.isEmpty, let nested = json["data"] as? [String: Any] {
+      for key in ["url", "play_url", "src", "link"] {
+        if let value = nested[key] as? String, !value.isEmpty {
+          resolvedURL = value
+          break
+        }
+      }
+    }
+    guard !resolvedURL.isEmpty else { return nil }
+
+    self.url = resolvedURL
+    let rawTitle = text(["title", "name", "chapterName", "chapter_name", "fileName"])
+    self.title = rawTitle.isEmpty ? "第\(index + 1)集" : rawTitle
+    let rawID = text(["id", "chapter_id", "chapterId", "cid"])
+    self.id = rawID.isEmpty ? "\(index)-\(resolvedURL.hashValue)" : rawID
+
     var parsed: [String: String] = [:]
     if let dict = json["headers"] as? [String: Any] {
       for (key, value) in dict {
@@ -80,6 +147,10 @@ struct InstalledPlugin: Identifiable, Hashable {
   var entryURL: URL { directory.appendingPathComponent(manifest.entryFile) }
 
   var entryExists: Bool { FileManager.default.fileExists(atPath: entryURL.path) }
+
+  var dataDirectory: URL {
+    OSPaths.pluginData.appendingPathComponent(OSPaths.sanitize(manifest.id), isDirectory: true)
+  }
 }
 
 enum PluginError: LocalizedError {
