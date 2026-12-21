@@ -2,6 +2,8 @@
 //  OnlineSourcesRootView.swift
 //  BookPlayer
 //
+//  在线书源 / 夸克网盘 / 下载 / 文稿 四个页面的容器
+//
 
 import SwiftUI
 import UIKit
@@ -31,11 +33,19 @@ struct OnlineSourcesRootView: View {
       .tabItem {
         Label("下载", systemImage: "arrow.down.circle")
       }
+
+      NavigationStack {
+        TranscriptsView()
+      }
+      .tabItem {
+        Label("文稿", systemImage: "text.book.closed")
+      }
     }
     .environmentObject(store)
   }
 }
 
+/// 供 MainCoordinator 挂载成标签页
 enum OnlineSourcesEntry {
   static func makeViewController() -> UIViewController {
     let controller = UIHostingController(rootView: OnlineSourcesRootView())
