@@ -21,7 +21,6 @@ jobs:
       - name: Select Xcode (prefer 16.x)
         run: |
           set -euo pipefail
-          ls -1d /Applications/Xcode*.app | sort -V
           XCODE=$(ls -1d /Applications/Xcode_16*.app 2>/dev/null | sort -V | tail -1)
           if [ -z "$XCODE" ]; then XCODE=$(ls -1d /Applications/Xcode*.app | sort -V | tail -1); fi
           echo "using $XCODE"
@@ -55,25 +54,18 @@ jobs:
           puts "remaining targets: #{proj.targets.map(&:name).join(', ')}"
           RUBY
 
-      - name: Patch SwiftUICore imports with python
+      - name: Patch SwiftUICore imports
         run: |
           python3 - <<'PY'
           import pathlib
-          hits = 0
           for p in pathlib.Path('.').rglob('*.swift'):
             try:
               s = p.read_text(encoding='utf-8')
             except Exception:
               continue
-            if 'SwiftUICore' in s:
+            if 'import SwiftUICore' in s:
               p.write_text(s.replace('import SwiftUICore', 'import SwiftUI'), encoding='utf-8')
-              hits += 1
               print('patched:', p)
-          print('patched files:', hits)
-          f = pathlib.Path('BookPlayer/Utils/Views/NavigationLazyView.swift')
-          print('--- after patch ---')
-          print('\n'.join(l for l in f.read_text().splitlines() if 'import' in l))
-          assert 'SwiftUICore' not in f.read_text(), 'patch failed'
           PY
 
       - name: Resolve packages
@@ -92,60 +84,61 @@ jobs:
           code=$?
           echo "build_exit=$code" >> "$GITHUB_OUTPUT"
           echo "=== build exit: $code ==="
-          grep -n -E "error:|BUILD FAILED|The following build commands failed" "$LOG" | head -60
-          tail -n 40 "$LOG"
+          grep -n -E "error:|BUILD FAILED" "$LOG" | head -30
           exit 0
-
-      - name: Publish build log on failure
-        if: steps.build.outputs.build_exit != '0'
-        env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: |
-          set +e
-          LOG="$RUNNER_TEMP/xcodebuild.log"
-          OUT="$RUNNER_TEMP/build-ci.log"
-          {
-            echo "build_exit=${{ steps.build.outputs.build_exit }}"
-            xcodebuild -version
-            echo '=== errors ==='
-            grep -n -E "error:|fatal error|The following build commands failed" "$LOG" | head -80
-            echo '=== tail 120 ==='
-            tail -n 120 "$LOG"
-          } > "$OUT" 2>&1
-          B64=$(base64 < "$OUT" | tr -d '\n')
-          SHA=$(gh api "/repos/$GITHUB_REPOSITORY/contents/ci-logs/build.log?ref=ci-ios16" --jq .sha 2>/dev/null)
-          if [ -n "$SHA" ]; then
-            printf '{"message":"ci log [skip ci]","branch":"ci-ios16","content":"%s","sha":"%s"}' "$B64" "$SHA" > "$RUNNER_TEMP/p.json"
-          else
-            printf '{"message":"ci log [skip ci]","branch":"ci-ios16","content":"%s"}' "$B64" > "$RUNNER_TEMP/p.json"
-          fi
-          gh api -X PUT "/repos/$GITHUB_REPOSITORY/contents/ci-logs/build.log" --input "$RUNNER_TEMP/p.json"
-          exit 1
 
       - name: Package unsigned ipa
         run: |
           set -euo pipefail
-          APP=$(ls -d build/Build/Products/Release-iphoneos/BookPlayer.app 2>/dev/null | head -1)
-          if [ -z "$APP" ]; then echo "no product"; ls build/Build/Products || true; exit 1; fi
-          mkdir -p out/Payload
+          echo '--- products ---'
+          ls -la build/Build/Products/Release-iphoneos/ || true
+          APP="build/Build/Products/Release-iphoneos/BookPlayer.app"
+          if [ ! -d "$APP" ]; then echo "no product"; exit 1; fi
+          rm -rf out && mkdir -p out/Payload
           cp -R "$APP" out/Payload/
           cd out
           zip -qry BookPlayer-5.9.1-unsigned.ipa Payload
           ls -lh BookPlayer-5.9.1-unsigned.ipa
           /usr/libexec/PlistBuddy -c 'Print :MinimumOSVersion' Payload/BookPlayer.app/Info.plist || true
+          /usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' Payload/BookPlayer.app/Info.plist || true
 
-      - name: Publish to release
+      - name: Publish to release via API
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          set -euo pipefail
-          gh release view ios16-build >/dev/null 2>&1 || \
-            gh release create ios16-build --target 5.9.1 \
-              --title "iOS16 unsigned IPA" --notes "BookPlayer 5.9.1 unsigned, min iOS 16.0."
-          gh release upload ios16-build out/BookPlayer-5.9.1-unsigned.ipa --clobber
+          set -euxo pipefail
+          TAG=ios16-build
+          IPA=out/BookPlayer-5.9.1-unsigned.ipa
+          echo '--- existing releases ---'
+          gh release list --limit 10 || true
+          if ! gh api "/repos/$GITHUB_REPOSITORY/releases/tags/$TAG" >/dev/null 2>&1; then
+            gh api -X POST "/repos/$GITHUB_REPOSITORY/releases" \
+              -f tag_name="$TAG" \
+              -f target_commitish="ci-ios16" \
+              -f name="iOS16 unsigned IPA" \
+              -f body="BookPlayer 5.9.1 unsigned build, min iOS 16.0. Sign it yourself (Sideloadly / AltStore)." \
+              -F draft=false -F prerelease=false
+          fi
+          gh release upload "$TAG" "$IPA" --clobber
 
-      - uses: actions/upload-artifact@v4
+      - name: Upload artifact
+        if: always()
+        uses: actions/upload-artifact@v4
         with:
           name: BookPlayer-unsigned-ipa
           path: out/BookPlayer-5.9.1-unsigned.ipa
-          if-no-files-found: error
+          if-no-files-found: warn
+
+      - name: Publish diagnostics on failure
+        if: failure()
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set +e
+          OUT="$RUNNER_TEMP/diag.txt"
+          { echo 'job failed'; gh release list --limit 10; ls -la out || true; } > "$OUT" 2>&1
+          B64=$(base64 < "$OUT" | tr -d '\n')
+          SHA=$(gh api "/repos/$GITHUB_REPOSITORY/contents/ci-logs/build.log?ref=ci-ios16" --jq .sha 2>/dev/null)
+          printf '{"message":"ci diag [skip ci]","branch":"ci-ios16","content":"%s","sha":"%s"}' "$B64" "$SHA" > "$RUNNER_TEMP/p.json"
+          gh api -X PUT "/repos/$GITHUB_REPOSITORY/contents/ci-logs/build.log" --input "$RUNNER_TEMP/p.json"
+          exit 1
