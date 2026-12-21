@@ -1,0 +1,77 @@
+name: Build unsigned IPA (iOS 16 baseline)
+
+# 不需要改 5.9.1 的源码树：直接检出 tag 5.9.1 再编译。
+# 产物同时上传为 Artifact，并作为一个公开 Release 资产（方便手机直接下载）。
+on:
+  workflow_dispatch:
+  push:
+    branches: [ci-ios16]
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: macos-15
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: 5.9.1
+          fetch-depth: 0
+
+      - name: Show toolchain
+        run: |
+          set -euxo pipefail
+          ls -1 /Applications | grep -E '^Xcode' || true
+          for X in /Applications/Xcode_16*.app /Applications/Xcode_16.app; do
+            if [ -d "$X" ]; then sudo xcode-select -s "$X/Contents/Developer"; break; fi
+          done
+          xcodebuild -version
+          xcrun --sdk iphoneos --show-sdk-version
+
+      - name: Deployment target check
+        run: grep -m3 -o 'IPHONEOS_DEPLOYMENT_TARGET = [0-9.]*' BookPlayer.xcodeproj/project.pbxproj
+
+      - name: Resolve packages
+        run: xcodebuild -resolvePackageDependencies -project BookPlayer.xcodeproj -scheme BookPlayer
+
+      - name: Build (no code signing)
+        run: |
+          set -o pipefail
+          xcodebuild -project BookPlayer.xcodeproj -scheme BookPlayer \
+            -configuration Release -sdk iphoneos -destination 'generic/platform=iOS' \
+            -derivedDataPath build \
+            CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" \
+            ARCHS=arm64 ONLY_ACTIVE_ARCH=NO \
+            clean build 2>&1 | tail -200
+
+      - name: Package unsigned ipa
+        run: |
+          set -euo pipefail
+          APP="build/Build/Products/Release-iphoneos/BookPlayer.app"
+          if [ ! -d "$APP" ]; then echo "no product: $APP"; ls build/Build/Products || true; exit 1; fi
+          mkdir -p out/Payload
+          cp -R "$APP" out/Payload/
+          cd out
+          zip -qry BookPlayer-5.9.1-unsigned.ipa Payload
+          ls -lh BookPlayer-5.9.1-unsigned.ipa
+          unzip -l BookPlayer-5.9.1-unsigned.ipa | head -8
+          /usr/libexec/PlistBuddy -c 'Print :MinimumOSVersion' Payload/BookPlayer.app/Info.plist || true
+
+      - name: Publish to release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          gh release view ios16-build >/dev/null 2>&1 || \
+            gh release create ios16-build --target 5.9.1 \
+              --title "iOS16 未签名 IPA" \
+              --notes "BookPlayer 5.9.1 未签名构建，最低 iOS 16.0。用 Sideloadly / AltStore 自行签名安装。"
+          gh release upload ios16-build out/BookPlayer-5.9.1-unsigned.ipa --clobber
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: BookPlayer-unsigned-ipa
+          path: out/BookPlayer-5.9.1-unsigned.ipa
+          if-no-files-found: error
