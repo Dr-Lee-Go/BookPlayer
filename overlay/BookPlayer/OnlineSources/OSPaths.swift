@@ -3,6 +3,7 @@
 //  BookPlayer
 //
 
+import BookPlayerKit
 import Foundation
 
 enum OSPaths {
