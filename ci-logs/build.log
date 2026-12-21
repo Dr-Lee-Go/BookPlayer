@@ -1,0 +1,129 @@
+build_exit=70
+=== errors ===
+120:xcodebuild: error: Unable to find a destination matching the provided destination specifier:
+124:		{ platform:iOS, id:dvtdevice-DVTiPhonePlaceholder-iphoneos:placeholder, name:Any iOS Device, error:iOS 18.0 is not installed. To use with Xcode, first download and install the platform }
+=== tail 300 ===
+Command line invocation:
+    /Applications/Xcode_16.app/Contents/Developer/usr/bin/xcodebuild -project BookPlayer.xcodeproj -scheme BookPlayer -configuration Release -sdk iphoneos -destination generic/platform=iOS -derivedDataPath build CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY= ARCHS=arm64 ONLY_ACTIVE_ARCH=NO clean build
+
+User defaults from command line:
+    IDEDerivedDataPathOverride = /Users/runner/work/BookPlayer/BookPlayer/build
+    IDEPackageSupportUseBuiltinSCM = YES
+
+Build settings from command line:
+    ARCHS = arm64
+    CODE_SIGN_IDENTITY = 
+    CODE_SIGNING_ALLOWED = NO
+    CODE_SIGNING_REQUIRED = NO
+    ONLY_ACTIVE_ARCH = NO
+    SDKROOT = iphoneos18.0
+
+Resolve Package Graph
+
+Fetching from https://github.com/RevenueCat/purchases-ios.git (cached)
+
+Fetching from https://github.com/kean/Get (cached)
+
+Fetching from https://github.com/devicekit/DeviceKit.git (cached)
+
+Fetching from https://github.com/GianniCarlo/DirectoryWatcher.git (cached)
+
+Fetching from https://github.com/CreateAPI/URLQueryEncoder (cached)
+
+Fetching from https://github.com/onevcat/Kingfisher.git (cached)
+
+Fetching from https://github.com/cbpowell/MarqueeLabel.git (cached)
+
+Fetching from https://github.com/jellyfin/jellyfin-sdk-swift.git (cached)
+
+Fetching from https://github.com/getsentry/sentry-cocoa.git (cached)
+
+Fetching from https://github.com/GianniCarlo/Themeable.git (cached)
+
+Fetching from https://github.com/GianniCarlo/ZipArchive.git (cached)
+
+Fetching from https://github.com/iosdevzone/IDZSwiftCommonCrypto.git (cached)
+
+Fetching from https://github.com/realm/realm-core.git (cached)
+
+Fetching from https://github.com/realm/realm-swift.git (cached)
+
+Creating working copy of package ‘purchases-ios’
+
+Checking out 5.20.3 of package ‘purchases-ios’
+
+Creating working copy of package ‘Get’
+
+Checking out 2.2.1 of package ‘Get’
+
+Creating working copy of package ‘DeviceKit’
+
+Checking out 5.2.1 of package ‘DeviceKit’
+
+Creating working copy of package ‘DirectoryWatcher’
+
+Checking out 2.7.3 of package ‘DirectoryWatcher’
+
+Creating working copy of package ‘URLQueryEncoder’
+
+Checking out 0.2.1 of package ‘URLQueryEncoder’
+
+Creating working copy of package ‘Kingfisher’
+
+Checking out 7.10.2 of package ‘Kingfisher’
+
+Creating working copy of package ‘jellyfin-sdk-swift’
+
+Checking out 0.4.0 of package ‘jellyfin-sdk-swift’
+
+Creating working copy of package ‘MarqueeLabel’
+
+Checking out 4.4.0 of package ‘MarqueeLabel’
+
+Creating working copy of package ‘sentry-cocoa’
+
+Checking out 8.36.0 of package ‘sentry-cocoa’
+
+Creating working copy of package ‘Themeable’
+
+Checking out 1.1.0 of package ‘Themeable’
+
+Creating working copy of package ‘IDZSwiftCommonCrypto’
+
+Checking out 0.16.1 of package ‘IDZSwiftCommonCrypto’
+
+Creating working copy of package ‘ZipArchive’
+
+Checking out 2.3.0 of package ‘ZipArchive’
+
+Creating working copy of package ‘realm-core’
+
+Checking out 13.26.0 of package ‘realm-core’
+
+Creating working copy of package ‘realm-swift’
+
+Checking out 10.47.0 of package ‘realm-swift’
+
+
+Resolved source packages:
+  URLQueryEncoder: https://github.com/CreateAPI/URLQueryEncoder @ 0.2.1
+  MarqueeLabel: https://github.com/cbpowell/MarqueeLabel.git @ 4.4.0
+  Get: https://github.com/kean/Get @ 2.2.1
+  Kingfisher: https://github.com/onevcat/Kingfisher.git @ 7.10.2
+  IDZSwiftCommonCrypto: https://github.com/iosdevzone/IDZSwiftCommonCrypto.git @ 0.16.1
+  RealmDatabase: https://github.com/realm/realm-core.git @ 13.26.0
+  DeviceKit: https://github.com/devicekit/DeviceKit.git @ 5.2.1
+  DirectoryWatcher: https://github.com/GianniCarlo/DirectoryWatcher.git @ 2.7.3
+  ZipArchive: https://github.com/GianniCarlo/ZipArchive.git @ 2.3.0
+  Realm: https://github.com/realm/realm-swift.git @ 10.47.0
+  JellyfinAPI: https://github.com/jellyfin/jellyfin-sdk-swift.git @ 0.4.0
+  RevenueCat: https://github.com/RevenueCat/purchases-ios.git @ 5.20.3
+  Themeable: https://github.com/GianniCarlo/Themeable.git @ 1.1.0
+  Sentry: https://github.com/getsentry/sentry-cocoa.git @ 8.36.0
+
+2026-12-21 01:03:22.200 xcodebuild[3769:14684] Writing error result bundle to /var/folders/q5/xlpmsm3s0x30clpb_kxky0lr0000gn/T/ResultBundle_2026-21-12_01-03-0022.xcresult
+xcodebuild: error: Unable to find a destination matching the provided destination specifier:
+		{ generic:1, platform:iOS }
+
+	Ineligible destinations for the "BookPlayer" scheme:
+		{ platform:iOS, id:dvtdevice-DVTiPhonePlaceholder-iphoneos:placeholder, name:Any iOS Device, error:iOS 18.0 is not installed. To use with Xcode, first download and install the platform }
