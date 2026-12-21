@@ -1,7 +1,7 @@
 name: Build unsigned IPA (iOS 16 baseline)
 
-# 在 tag 5.9.1 的代码上无签名构建，产物发到 Release（公开可下载）。
-# 失败时把 xcodebuild 日志提交回 ci-ios16 分支便于诊断。
+# 在 tag 5.9.1 的代码上无签名构建，产物发到 Release。
+# 失败时通过 GitHub API 把 xcodebuild 日志写回 ci-ios16 分支。
 on:
   workflow_dispatch:
   push:
@@ -28,16 +28,13 @@ jobs:
           XCODE=$(ls -1d /Applications/Xcode*.app | sort -V | tail -1)
           echo "xcode=$XCODE" >> "$GITHUB_OUTPUT"
           sudo xcode-select -s "$XCODE/Contents/Developer"
-          xcodebuild -version
-          xcodebuild -showsdks || true
-          xcrun --sdk iphoneos --show-sdk-version
+          xcodebuild -version | tee "$RUNNER_TEMP/toolchain.txt"
+          xcrun --sdk iphoneos --show-sdk-version | tee -a "$RUNNER_TEMP/toolchain.txt"
 
       - name: Ensure iOS platform installed
         run: |
           set +e
-          xcrun --sdk iphoneos --show-sdk-version >/dev/null 2>&1 && echo "sdk ok"
-          sudo xcodebuild -downloadPlatform iOS 2>&1 | tail -20
-          sudo xcodebuild -runFirstLaunch 2>&1 | tail -5
+          sudo xcodebuild -downloadPlatform iOS 2>&1 | tail -10
           xcrun --sdk iphoneos --show-sdk-version
 
       - name: Resolve packages
@@ -55,40 +52,39 @@ jobs:
             ONLY_ACTIVE_ARCH=NO \
             clean build > "$LOG" 2>&1
           code=$?
-          if [ $code -ne 0 ]; then
-            echo "retry without clean / with destination..."
-            xcodebuild -project BookPlayer.xcodeproj -scheme BookPlayer \
-              -configuration Release -sdk iphoneos \
-              -derivedDataPath build \
-              CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" \
-              build >> "$LOG" 2>&1
-            code=$?
-          fi
           echo "build_exit=$code" >> "$GITHUB_OUTPUT"
           echo "=== build exit: $code ==="
-          grep -n -E "error:|BUILD FAILED|The following build commands failed" "$LOG" | head -80
-          tail -n 60 "$LOG"
+          grep -n -E "error:|BUILD FAILED|The following build commands failed" "$LOG" | head -60
+          tail -n 40 "$LOG"
           exit 0
 
       - name: Publish build log on failure
         if: steps.build.outputs.build_exit != '0'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          set -euo pipefail
-          mkdir -p ci-logs
+          set -uo pipefail
+          LOG="$RUNNER_TEMP/xcodebuild.log"
+          OUT="$RUNNER_TEMP/build-ci.log"
           {
             echo "build_exit=${{ steps.build.outputs.build_exit }}"
             echo "xcode=${{ steps.xc.outputs.xcode }}"
+            cat "$RUNNER_TEMP/toolchain.txt" 2>/dev/null || true
             echo '=== errors ==='
-            grep -n -E "error:|fatal error|The following build commands failed" "$RUNNER_TEMP/xcodebuild.log" | head -300 || true
-            echo '=== tail 400 ==='
-            tail -n 400 "$RUNNER_TEMP/xcodebuild.log" || true
-          } > ci-logs/build.log
-          wc -c ci-logs/build.log
-          git fetch origin ci-ios16
-          git checkout -B ci-ios16 origin/ci-ios16
-          git add -f ci-logs/build.log
-          git -c user.email=ci@local -c user.name=ci commit -m "ci: build log [skip ci]"
-          git push origin ci-ios16
+            grep -n -E "error:|fatal error|The following build commands failed" "$LOG" | head -200 || true
+            echo '=== tail 250 ==='
+            tail -n 250 "$LOG" || true
+          } > "$OUT"
+          wc -c "$OUT"
+          B64=$(base64 -w0 "$OUT")
+          SHA=$(gh api "/repos/$GITHUB_REPOSITORY/contents/ci-logs/build.log?ref=ci-ios16" --jq .sha 2>/dev/null || true)
+          if [ -z "$SHA" ]; then
+            gh api -X PUT "/repos/$GITHUB_REPOSITORY/contents/ci-logs/build.log" \
+              -f message="ci: build log [skip ci]" -f content="$B64" -f branch=ci-ios16
+          else
+            gh api -X PUT "/repos/$GITHUB_REPOSITORY/contents/ci-logs/build.log" \
+              -f message="ci: build log [skip ci]" -f content="$B64" -f branch=ci-ios16 -f sha="$SHA"
+          fi
           exit 1
 
       - name: Package unsigned ipa
