@@ -2,6 +2,9 @@
 //  QuarkClient.swift
 //  BookPlayer
 //
+//  夸克网盘（drive-pc 接口）的只读浏览 + 取直链
+//  登录态来自「账号登录」内嵌网页抓取的 Cookie
+//
 
 import Foundation
 
@@ -41,7 +44,7 @@ enum QuarkError: LocalizedError {
   var errorDescription: String? {
     switch self {
     case .missingCookie:
-      return "还没有填写夸克 Cookie"
+      return "还没有登录夸克网盘"
     case .http(let code):
       return "夸克接口 HTTP \(code)"
     case .api(let message):
@@ -69,12 +72,19 @@ final class QuarkClient {
 
   var hasCookie: Bool { !cookie.isEmpty }
 
+  /// 退出登录
+  func clear() {
+    UserDefaults.standard.removeObject(forKey: cookieKey)
+  }
+
   private init() {
     let configuration = URLSessionConfiguration.default
     configuration.timeoutIntervalForRequest = 30
     configuration.httpCookieAcceptPolicy = .never
     session = URLSession(configuration: configuration)
   }
+
+  // MARK: - 目录
 
   func list(fid: String, page: Int = 1, pageSize: Int = 100) async throws -> QuarkPage {
     var components = URLComponents(string: base + "/file/sort")
@@ -93,6 +103,8 @@ final class QuarkClient {
     let data = try await request(url: url, method: "GET", body: nil)
     return try Self.parseList(data)
   }
+
+  // MARK: - 直链
 
   func downloadURL(fid: String) async throws -> URL {
     guard let url = URL(string: base + "/file/download?pr=ucpro&fr=pc") else { throw QuarkError.decoding }
@@ -113,6 +125,8 @@ final class QuarkClient {
     return linkURL
   }
 
+  // MARK: - 请求
+
   private func request(url: URL, method: String, body: Data?) async throws -> Data {
     guard hasCookie else { throw QuarkError.missingCookie }
 
@@ -130,10 +144,15 @@ final class QuarkClient {
 
     let (data, response) = try await session.data(for: request)
     if let http = response as? HTTPURLResponse, !(200...299).contains(http.statusCode) {
+      if http.statusCode == 401 || http.statusCode == 403 {
+        throw QuarkError.api("登录态已失效（HTTP \(http.statusCode)），请重新登录")
+      }
       throw QuarkError.http(http.statusCode)
     }
     return data
   }
+
+  // MARK: - 解析
 
   private static func apiMessage(_ root: [String: Any]) -> String? {
     if let status = root["status"] as? Int, status != 200 {
