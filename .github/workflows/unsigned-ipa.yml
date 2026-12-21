@@ -1,6 +1,6 @@
 name: Build unsigned IPA (iOS 16 baseline)
 
-# 在 tag 5.9.1 代码上构建 iPhone 未签名 IPA（自动移除 watchOS 扩展 target）
+# 在 tag 5.9.1 代码上构建 iPhone 未签名 IPA
 on:
   workflow_dispatch:
   push:
@@ -36,14 +36,6 @@ jobs:
         run: |
           set -euo pipefail
           (gem list xcodeproj -i >/dev/null 2>&1) || gem install xcodeproj --no-document
-          python3 - <<'PY' > /tmp/watch_targets.txt
-          import re
-          p='BookPlayer.xcodeproj/project.pbxproj'
-          s=open(p,encoding='utf-8').read()
-          # 稳妥起见先不手改，只输出含 Watch 的 target 名字，由 ruby 处理
-          print('\n'.join(sorted(set(re.findall(r'name = (\w*Watch\w*);', s)))))
-          PY
-          cat /tmp/watch_targets.txt || true
           ruby <<'RUBY'
           require 'xcodeproj'
           proj = Xcodeproj::Project.open('BookPlayer.xcodeproj')
@@ -53,18 +45,25 @@ jobs:
           watch.each do |wt|
             main.dependencies.select { |d| d.target == wt }.each(&:remove_from_project)
             main.copy_files_build_phases.each do |ph|
-              ph.files.select { |f|
-                (f.file_ref && f.file_ref.path.to_s =~ /watch/i) ||
-                (f.file_ref && f.file_ref.name.to_s =~ /watch/i)
-              }.each { |f| f.remove_from_project }
+              ph.files.select { |f| (f.file_ref && f.file_ref.path.to_s =~ /watch/i) || (f.file_ref && f.file_ref.name.to_s =~ /watch/i) }.each { |f| f.remove_from_project }
             end
           end
           watch.each(&:remove_from_project)
           proj.save
           puts "remaining targets: #{proj.targets.map(&:name).join(', ')}"
           RUBY
-          echo '--- schemes ---'
-          xcodebuild -list -project BookPlayer.xcodeproj
+
+      - name: Patch Xcode 26 incompatibilities
+        run: |
+          set -euo pipefail
+          echo '--- before ---'
+          grep -rn 'import SwiftUICore' --include='*.swift' . | head -20 || true
+          grep -rl 'import SwiftUICore' --include='*.swift' . | while read -r f; do
+            /usr/bin/sed -i '' 's/^import SwiftUICore$/import SwiftUI/' "$f"
+            echo "patched: $f"
+          done
+          echo '--- after ---'
+          grep -rn 'import SwiftUICore' --include='*.swift' . | head -20 || true
 
       - name: Resolve packages
         run: xcodebuild -resolvePackageDependencies -project BookPlayer.xcodeproj -scheme BookPlayer
@@ -97,9 +96,9 @@ jobs:
           {
             echo "build_exit=${{ steps.build.outputs.build_exit }}"
             echo '=== errors ==='
-            grep -n -E "error:|fatal error|The following build commands failed" "$LOG" | head -60
-            echo '=== tail 100 ==='
-            tail -n 100 "$LOG"
+            grep -n -E "error:|fatal error|The following build commands failed" "$LOG" | head -80
+            echo '=== tail 120 ==='
+            tail -n 120 "$LOG"
           } > "$OUT" 2>&1
           B64=$(base64 < "$OUT" | tr -d '\n')
           SHA=$(gh api "/repos/$GITHUB_REPOSITORY/contents/ci-logs/build.log?ref=ci-ios16" --jq .sha 2>/dev/null)
