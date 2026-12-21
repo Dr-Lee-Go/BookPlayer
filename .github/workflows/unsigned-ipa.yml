@@ -1,7 +1,7 @@
 name: Build unsigned IPA (iOS 16 baseline)
 
-# 直接在 tag 5.9.1 的代码上构建，不改源码树。
-# 失败时把 xcodebuild 日志提交回 ci-ios16 分支，便于诊断。
+# 在 tag 5.9.1 的代码上无签名构建，产物发到 Release（公开可下载）。
+# 失败时把 xcodebuild 日志提交回 ci-ios16 分支便于诊断。
 on:
   workflow_dispatch:
   push:
@@ -13,24 +13,32 @@ permissions:
 jobs:
   build:
     runs-on: macos-15
-    timeout-minutes: 120
+    timeout-minutes: 180
     steps:
       - uses: actions/checkout@v4
         with:
           ref: 5.9.1
           fetch-depth: 0
 
-      - name: Show toolchain and schemes
+      - name: Select newest Xcode
+        id: xc
         run: |
-          set -x
-          for X in /Applications/Xcode_16*.app; do
-            if [ -d "$X" ]; then sudo xcode-select -s "$X/Contents/Developer"; break; fi
-          done
+          set -euo pipefail
+          ls -1d /Applications/Xcode*.app | sort -V
+          XCODE=$(ls -1d /Applications/Xcode*.app | sort -V | tail -1)
+          echo "xcode=$XCODE" >> "$GITHUB_OUTPUT"
+          sudo xcode-select -s "$XCODE/Contents/Developer"
           xcodebuild -version
+          xcodebuild -showsdks || true
           xcrun --sdk iphoneos --show-sdk-version
-          ls -1
-          xcodebuild -list -project BookPlayer.xcodeproj 2>&1 | head -60
-          grep -m3 -o 'IPHONEOS_DEPLOYMENT_TARGET = [0-9.]*' BookPlayer.xcodeproj/project.pbxproj || true
+
+      - name: Ensure iOS platform installed
+        run: |
+          set +e
+          xcrun --sdk iphoneos --show-sdk-version >/dev/null 2>&1 && echo "sdk ok"
+          sudo xcodebuild -downloadPlatform iOS 2>&1 | tail -20
+          sudo xcodebuild -runFirstLaunch 2>&1 | tail -5
+          xcrun --sdk iphoneos --show-sdk-version
 
       - name: Resolve packages
         run: xcodebuild -resolvePackageDependencies -project BookPlayer.xcodeproj -scheme BookPlayer
@@ -39,17 +47,27 @@ jobs:
         id: build
         run: |
           set +e
+          LOG="$RUNNER_TEMP/xcodebuild.log"
           xcodebuild -project BookPlayer.xcodeproj -scheme BookPlayer \
-            -configuration Release -sdk iphoneos -destination 'generic/platform=iOS' \
+            -configuration Release -sdk iphoneos -arch arm64 \
             -derivedDataPath build \
             CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" \
-            ARCHS=arm64 ONLY_ACTIVE_ARCH=NO \
-            clean build > "$RUNNER_TEMP/xcodebuild.log" 2>&1
+            ONLY_ACTIVE_ARCH=NO \
+            clean build > "$LOG" 2>&1
           code=$?
+          if [ $code -ne 0 ]; then
+            echo "retry without clean / with destination..."
+            xcodebuild -project BookPlayer.xcodeproj -scheme BookPlayer \
+              -configuration Release -sdk iphoneos \
+              -derivedDataPath build \
+              CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" \
+              build >> "$LOG" 2>&1
+            code=$?
+          fi
           echo "build_exit=$code" >> "$GITHUB_OUTPUT"
-          echo "=== build exit code: $code ==="
-          grep -n -E "error:|The following build commands failed|BUILD FAILED" "$RUNNER_TEMP/xcodebuild.log" | head -80
-          tail -n 60 "$RUNNER_TEMP/xcodebuild.log"
+          echo "=== build exit: $code ==="
+          grep -n -E "error:|BUILD FAILED|The following build commands failed" "$LOG" | head -80
+          tail -n 60 "$LOG"
           exit 0
 
       - name: Publish build log on failure
@@ -59,10 +77,11 @@ jobs:
           mkdir -p ci-logs
           {
             echo "build_exit=${{ steps.build.outputs.build_exit }}"
+            echo "xcode=${{ steps.xc.outputs.xcode }}"
             echo '=== errors ==='
             grep -n -E "error:|fatal error|The following build commands failed" "$RUNNER_TEMP/xcodebuild.log" | head -300 || true
-            echo '=== tail 300 ==='
-            tail -n 300 "$RUNNER_TEMP/xcodebuild.log" || true
+            echo '=== tail 400 ==='
+            tail -n 400 "$RUNNER_TEMP/xcodebuild.log" || true
           } > ci-logs/build.log
           wc -c ci-logs/build.log
           git fetch origin ci-ios16
