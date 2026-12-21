@@ -11,7 +11,7 @@ permissions:
 jobs:
   build:
     runs-on: macos-15
-    timeout-minutes: 240
+    timeout-minutes: 300
     steps:
       - uses: actions/checkout@v4
         with:
@@ -27,16 +27,15 @@ jobs:
           echo "xcode=$XCODE" >> "$GITHUB_OUTPUT"
           sudo xcode-select -s "$XCODE/Contents/Developer"
           xcodebuild -version | tee "$RUNNER_TEMP/toolchain.txt"
-          xcrun --sdk iphoneos --show-sdk-version | tee -a "$RUNNER_TEMP/toolchain.txt"
 
-      - name: Ensure iOS and watchOS platforms installed
+      - name: Ensure all platforms installed
         run: |
           set +e
-          sudo xcodebuild -downloadPlatform iOS 2>&1 | tail -5
-          sudo xcodebuild -downloadPlatform watchOS 2>&1 | tail -5
-          echo '--- sdks ---'
-          xcodebuild -showsdks | grep -E 'ios|watchos' || true
-          ls /Applications/$(basename $(dirname $(dirname $(xcode-select -p)))).app/Contents/Developer/Platforms || true
+          sudo xcodebuild -downloadAllPlatforms 2>&1 | tail -10
+          echo '--- sdks ---' | tee "$RUNNER_TEMP/sdks.txt"
+          xcrun --sdk iphoneos --show-sdk-version 2>&1 | tee -a "$RUNNER_TEMP/sdks.txt"
+          xcrun --sdk watchos --show-sdk-version 2>&1 | tee -a "$RUNNER_TEMP/sdks.txt"
+          cat "$RUNNER_TEMP/sdks.txt"
 
       - name: Resolve packages
         run: xcodebuild -resolvePackageDependencies -project BookPlayer.xcodeproj -scheme BookPlayer
@@ -46,13 +45,14 @@ jobs:
         run: |
           set +e
           LOG="$RUNNER_TEMP/xcodebuild.log"
-          xcodebuild -project BookPlayer.xcodeproj -scheme BookPlayer \
-            -configuration Release -sdk iphoneos -arch arm64 \
-            -derivedDataPath build \
-            CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" \
-            ONLY_ACTIVE_ARCH=NO \
-            clean build > "$LOG" 2>&1
+          COMMON="-project BookPlayer.xcodeproj -scheme BookPlayer -configuration Release -derivedDataPath build CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="
+          xcodebuild $COMMON -destination 'generic/platform=iOS' clean build > "$LOG" 2>&1
           code=$?
+          if [ $code -ne 0 ]; then
+            echo "### retry: iphoneos sdk, app target only" | tee -a "$LOG"
+            xcodebuild -project BookPlayer.xcodeproj -target BookPlayer -configuration Release -sdk iphoneos -derivedDataPath build CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" clean build >> "$LOG" 2>&1
+            code=$?
+          fi
           echo "build_exit=$code" >> "$GITHUB_OUTPUT"
           echo "=== build exit: $code ==="
           grep -n -E "error:|BUILD FAILED|The following build commands failed" "$LOG" | head -60
@@ -70,33 +70,28 @@ jobs:
           {
             echo "build_exit=${{ steps.build.outputs.build_exit }}"
             echo "xcode=${{ steps.xc.outputs.xcode }}"
-            cat "$RUNNER_TEMP/toolchain.txt" 2>/dev/null
-            echo "=== deployment target ==="
-            grep -m3 -o 'IPHONEOS_DEPLOYMENT_TARGET = [0-9.]*' BookPlayer.xcodeproj/project.pbxproj
+            cat "$RUNNER_TEMP/toolchain.txt" "$RUNNER_TEMP/sdks.txt" 2>/dev/null
             echo '=== errors ==='
-            grep -n -E "error:|fatal error|The following build commands failed" "$LOG" | head -120
-            echo '=== tail 200 ==='
-            tail -n 200 "$LOG"
+            grep -n -E "error:|fatal error|The following build commands failed" "$LOG" | head -80
+            echo '=== tail 120 ==='
+            tail -n 120 "$LOG"
           } > "$OUT" 2>&1
           wc -c "$OUT"
           B64=$(base64 < "$OUT" | tr -d '\n')
-          echo "b64len=${#B64}"
           SHA=$(gh api "/repos/$GITHUB_REPOSITORY/contents/ci-logs/build.log?ref=ci-ios16" --jq .sha 2>/dev/null)
-          echo "oldsha=$SHA"
           if [ -n "$SHA" ]; then
             printf '{"message":"ci: build log [skip ci]","branch":"ci-ios16","content":"%s","sha":"%s"}' "$B64" "$SHA" > "$RUNNER_TEMP/p.json"
           else
             printf '{"message":"ci: build log [skip ci]","branch":"ci-ios16","content":"%s"}' "$B64" > "$RUNNER_TEMP/p.json"
           fi
           gh api -X PUT "/repos/$GITHUB_REPOSITORY/contents/ci-logs/build.log" --input "$RUNNER_TEMP/p.json"
-          echo "upload rc=$?"
           exit 1
 
       - name: Package unsigned ipa
         run: |
           set -euo pipefail
-          APP="build/Build/Products/Release-iphoneos/BookPlayer.app"
-          if [ ! -d "$APP" ]; then echo "no product: $APP"; ls build/Build/Products || true; exit 1; fi
+          APP=$(ls -d build/Build/Products/Release-iphoneos/BookPlayer.app 2>/dev/null | head -1)
+          if [ -z "$APP" ] || [ ! -d "$APP" ]; then echo "no product"; ls build/Build/Products || true; exit 1; fi
           mkdir -p out/Payload
           cp -R "$APP" out/Payload/
           cd out
