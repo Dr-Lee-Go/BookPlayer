@@ -63,28 +63,32 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          set -uo pipefail
+          set +e
           LOG="$RUNNER_TEMP/xcodebuild.log"
           OUT="$RUNNER_TEMP/build-ci.log"
           {
             echo "build_exit=${{ steps.build.outputs.build_exit }}"
             echo "xcode=${{ steps.xc.outputs.xcode }}"
-            cat "$RUNNER_TEMP/toolchain.txt" 2>/dev/null || true
+            cat "$RUNNER_TEMP/toolchain.txt" 2>/dev/null
+            echo "=== deployment target ==="
+            grep -m3 -o 'IPHONEOS_DEPLOYMENT_TARGET = [0-9.]*' BookPlayer.xcodeproj/project.pbxproj
             echo '=== errors ==='
-            grep -n -E "error:|fatal error|The following build commands failed" "$LOG" | head -200 || true
-            echo '=== tail 250 ==='
-            tail -n 250 "$LOG" || true
-          } > "$OUT"
+            grep -n -E "error:|fatal error|The following build commands failed" "$LOG" | head -120
+            echo '=== tail 200 ==='
+            tail -n 200 "$LOG"
+          } > "$OUT" 2>&1
           wc -c "$OUT"
-          B64=$(base64 -w0 "$OUT")
-          SHA=$(gh api "/repos/$GITHUB_REPOSITORY/contents/ci-logs/build.log?ref=ci-ios16" --jq .sha 2>/dev/null || true)
-          if [ -z "$SHA" ]; then
-            gh api -X PUT "/repos/$GITHUB_REPOSITORY/contents/ci-logs/build.log" \
-              -f message="ci: build log [skip ci]" -f content="$B64" -f branch=ci-ios16
+          B64=$(base64 < "$OUT" | tr -d '\n')
+          echo "b64len=${#B64}"
+          SHA=$(gh api "/repos/$GITHUB_REPOSITORY/contents/ci-logs/build.log?ref=ci-ios16" --jq .sha 2>/dev/null)
+          echo "oldsha=$SHA"
+          if [ -n "$SHA" ]; then
+            printf '{"message":"ci: build log [skip ci]","branch":"ci-ios16","content":"%s","sha":"%s"}' "$B64" "$SHA" > "$RUNNER_TEMP/p.json"
           else
-            gh api -X PUT "/repos/$GITHUB_REPOSITORY/contents/ci-logs/build.log" \
-              -f message="ci: build log [skip ci]" -f content="$B64" -f branch=ci-ios16 -f sha="$SHA"
+            printf '{"message":"ci: build log [skip ci]","branch":"ci-ios16","content":"%s"}' "$B64" > "$RUNNER_TEMP/p.json"
           fi
+          gh api -X PUT "/repos/$GITHUB_REPOSITORY/contents/ci-logs/build.log" --input "$RUNNER_TEMP/p.json"
+          echo "upload rc=$?"
           exit 1
 
       - name: Package unsigned ipa
