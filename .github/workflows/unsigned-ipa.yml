@@ -8,6 +8,10 @@ on:
 permissions:
   contents: write
 
+concurrency:
+  group: online-ipa
+  cancel-in-progress: true
+
 defaults:
   run:
     working-directory: src
@@ -34,118 +38,131 @@ jobs:
         run: |
           set -euo pipefail
           rsync -a ../overlay/overlay/ ./
+          echo '--- overlay files ---'
           find BookPlayer/OnlineSources -name '*.swift' | sort
           cp ../overlay/ci/patch_sources.rb ./patch_sources.rb
 
       - name: Select Xcode (prefer 16.x)
         run: |
-          set -euo pipefail
-          XCODE=$(ls -1d /Applications/Xcode_16*.app 2>/dev/null | sort -V | tail -1)
-          if [ -z "$XCODE" ]; then XCODE=$(ls -1d /Applications/Xcode*.app | sort -V | tail -1); fi
-          echo "using $XCODE"
-          sudo xcode-select -s "$XCODE/Contents/Developer"
+          ls -d /Applications/Xcode*.app || true
+          PICK=$(ls -d /Applications/Xcode_16*.app 2>/dev/null | sort -V | tail -1 || true)
+          if [ -z "$PICK" ]; then PICK=$(ls -d /Applications/Xcode*.app | sort -V | tail -1); fi
+          echo "Using $PICK"
+          sudo xcode-select -s "$PICK"
           xcodebuild -version
 
       - name: Ensure iOS platform
         run: |
-          set +e
-          sudo xcodebuild -downloadPlatform iOS 2>&1 | tail -3
-          xcrun --sdk iphoneos --show-sdk-version
+          sudo xcodebuild -downloadPlatform iOS || sudo xcodebuild -downloadPlatform iOS
+          xcodebuild -showsdks | grep -i iphoneos || true
 
       - name: Drop watchOS targets
         run: |
           set -euo pipefail
-          (gem list xcodeproj -i >/dev/null 2>&1) || gem install xcodeproj --no-document
-          ruby <<'RUBY'
-          require 'xcodeproj'
-          proj = Xcodeproj::Project.open('BookPlayer.xcodeproj')
-          watch = proj.targets.select { |t| t.name =~ /watch/i }
-          puts "watch targets: #{watch.map(&:name).join(', ')}"
-          main = proj.targets.find { |t| t.name == 'BookPlayer' } or abort('no BookPlayer target')
-          watch.each do |wt|
-            main.dependencies.select { |d| d.target == wt }.each(&:remove_from_project)
-            main.copy_files_build_phases.each do |ph|
-              ph.files.select { |f| (f.file_ref && f.file_ref.path.to_s =~ /watch/i) || (f.file_ref && f.file_ref.name.to_s =~ /watch/i) }.each { |f| f.remove_from_project }
+          ruby -e '
+            require "xcodeproj"
+            project = Xcodeproj::Project.open("BookPlayer.xcodeproj")
+            project.targets.select { |t| t.platform_name.to_s.downcase.include?("watch") }.each do |t|
+              puts "removing target #{t.name}"
+              t.remove_from_project
             end
-          end
-          watch.each(&:remove_from_project)
-          proj.save
-          puts "remaining targets: #{proj.targets.map(&:name).join(', ')}"
-          RUBY
+            project.save
+          '
 
       - name: Patch SwiftUICore imports
         run: |
-          python3 - <<'PY'
+          set -euo pipefail
+          python3 - <<"PY"
           import pathlib
-          for p in pathlib.Path('.').rglob('*.swift'):
-            try:
-              s = p.read_text(encoding='utf-8')
-            except Exception:
-              continue
-            if 'import SwiftUICore' in s:
-              p.write_text(s.replace('import SwiftUICore', 'import SwiftUI'), encoding='utf-8')
-              print('patched:', p)
+          for p in pathlib.Path(".").rglob("*.swift"):
+              try:
+                  text = p.read_text(encoding="utf-8")
+              except Exception:
+                  continue
+              if "import SwiftUICore" in text:
+                  p.write_text(text.replace("import SwiftUICore", "import SwiftUI"), encoding="utf-8")
+                  print("patched", p)
           PY
 
       - name: Attach overlay sources to project
-        run: ruby patch_sources.rb
+        run: |
+          set -euo pipefail
+          gem list xcodeproj -i >/dev/null 2>&1 || gem install xcodeproj --no-document
+          ruby patch_sources.rb
 
       - name: Add privacy usage descriptions
         run: |
-          python3 - <<'PY'
+          set -euo pipefail
+          python3 - <<"PY"
           import plistlib, pathlib
-          p = pathlib.Path('BookPlayer/Info.plist')
-          data = plistlib.loads(p.read_bytes())
-          data['NSSpeechRecognitionUsageDescription'] = '用于把音频离线识别成文字，并与原文逐句对齐显示。识别在本机完成。'
-          data['NSMicrophoneUsageDescription'] = '用于录制现场音频并生成文稿。'
-          p.write_bytes(plistlib.dumps(data))
-          print('usage keys ok')
+          path = pathlib.Path("BookPlayer/Info.plist")
+          data = plistlib.loads(path.read_bytes())
+          data["NSSpeechRecognitionUsageDescription"] = "用于把音频离线识别成文字，并与原文逐句对齐"
+          data["NSMicrophoneUsageDescription"] = "用于语音识别时的麦克风访问"
+          path.write_bytes(plistlib.dumps(data))
+          print("plist ok")
           PY
 
       - name: Resolve packages
-        run: xcodebuild -resolvePackageDependencies -project BookPlayer.xcodeproj -scheme BookPlayer
+        run: |
+          set -euo pipefail
+          xcodebuild -resolvePackageDependencies -project BookPlayer.xcodeproj -scheme BookPlayer
 
       - name: Build (no code signing)
-        id: build
         run: |
-          set +e
-          LOG="$RUNNER_TEMP/xcodebuild.log"
-          xcodebuild -project BookPlayer.xcodeproj -scheme BookPlayer \
-            -configuration Release -destination 'generic/platform=iOS' \
+          set -o pipefail
+          xcodebuild \
+            -project BookPlayer.xcodeproj \
+            -scheme BookPlayer \
+            -configuration Release \
+            -destination 'generic/platform=iOS' \
             -derivedDataPath build \
             CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" \
-            clean build > "$LOG" 2>&1
-          code=$?
-          echo "build_exit=$code" >> "$GITHUB_OUTPUT"
-          echo "=== build exit: $code ==="
-          grep -n -E "error:|BUILD FAILED" "$LOG" | head -40
-          tail -n 30 "$LOG"
-          exit 0
+            build 2>&1 | tee /tmp/build.log | tail -n 60
 
       - name: Publish build log on failure
-        if: steps.build.outputs.build_exit != '0'
+        if: failure()
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          set +e
-          LOG="$RUNNER_TEMP/xcodebuild.log"
-          OUT="$RUNNER_TEMP/build-ci.log"
+          set -euo pipefail
           {
-            echo "build_exit=${{ steps.build.outputs.build_exit }}"
-            echo '=== errors ==='
-            grep -n -E "error:|fatal error|The following build commands failed" "$LOG" | head -80
-            echo '=== tail 120 ==='
-            tail -n 120 "$LOG"
-          } > "$OUT" 2>&1
-          B64=$(base64 < "$OUT" | tr -d '\n')
-          SHA=$(gh api "/repos/$GITHUB_REPOSITORY/contents/ci-logs/build.log?ref=ci-ios16" --jq .sha 2>/dev/null)
+            echo "build_exit=65"
+            echo "=== errors ==="
+            grep -n -B1 -A3 'error: ' /tmp/build.log | head -n 400 || true
+            echo "=== tail 120 ==="
+            tail -n 120 /tmp/build.log || true
+          } > /tmp/summary.log
+          B64=$(base64 < /tmp/summary.log | tr -d '\n')
+          SHA=$(curl -s -H "Authorization: Bearer $GH_TOKEN" \
+            "https://api.github.com/repos/$GITHUB_REPOSITORY/contents/ci-logs/build.log?ref=ci-ios16" \
+            | python3 -c 'import sys,json;d=json.load(sys.stdin);print(d.get("sha",""))')
           if [ -n "$SHA" ]; then
-            printf '{"message":"ci log [skip ci]","branch":"ci-ios16","content":"%s","sha":"%s"}' "$B64" "$SHA" > "$RUNNER_TEMP/p.json"
+            python3 - "$SHA" <<'PY'
+          import json, os, sys, base64
+          payload = {
+              "message": "ci: build log",
+              "content": os.environ["B64"],
+              "sha": sys.argv[1],
+              "branch": "ci-ios16",
+          }
+          open("/tmp/payload.json", "w").write(json.dumps(payload))
+          PY
+            curl -s -X PUT -H "Authorization: Bearer $GH_TOKEN" \
+              -H "Accept: application/vnd.github+json" \
+              "https://api.github.com/repos/$GITHUB_REPOSITORY/contents/ci-logs/build.log" \
+              --input /tmp/payload.json > /dev/null || true
           else
-            printf '{"message":"ci log [skip ci]","branch":"ci-ios16","content":"%s"}' "$B64" > "$RUNNER_TEMP/p.json"
+            python3 - <<'PY'
+          import json, os
+          payload = {"message": "ci: build log", "content": os.environ["B64"], "branch": "ci-ios16"}
+          open("/tmp/payload.json", "w").write(json.dumps(payload))
+          PY
+            curl -s -X PUT -H "Authorization: Bearer $GH_TOKEN" \
+              -H "Accept: application/vnd.github+json" \
+              "https://api.github.com/repos/$GITHUB_REPOSITORY/contents/ci-logs/build.log" \
+              --input /tmp/payload.json > /dev/null || true
           fi
-          gh api -X PUT "/repos/$GITHUB_REPOSITORY/contents/ci-logs/build.log" --input "$RUNNER_TEMP/p.json"
-          exit 1
 
       - name: Package unsigned ipa
         run: |
@@ -155,8 +172,10 @@ jobs:
           rm -rf out && mkdir -p out/Payload
           cp -R "$APP" out/Payload/
           cd out
-          zip -qry BookPlayer-5.9.1-online-unsigned.ipa Payload
-          ls -lh BookPlayer-5.9.1-online-unsigned.ipa
+          NAME="BookPlayer-5.9.1-online-${GITHUB_SHA::7}-unsigned.ipa"
+          echo "ASSET_NAME=$NAME" >> "$GITHUB_ENV"
+          zip -qry "$NAME" Payload
+          ls -lh "$NAME"
           /usr/libexec/PlistBuddy -c 'Print :MinimumOSVersion' Payload/BookPlayer.app/Info.plist || true
 
       - name: Publish to release via API
@@ -165,13 +184,13 @@ jobs:
         run: |
           set -euxo pipefail
           TAG=online-build
-          IPA=out/BookPlayer-5.9.1-online-unsigned.ipa
+          IPA="out/$ASSET_NAME"
           if ! gh api "/repos/$GITHUB_REPOSITORY/releases/tags/$TAG" >/dev/null 2>&1; then
             gh api -X POST "/repos/$GITHUB_REPOSITORY/releases" \
               -f tag_name="$TAG" \
               -f target_commitish="ci-ios16" \
               -f name="在线书源版 未签名 IPA" \
-              -f body="BookPlayer 5.9.1 + 书源插件 + 夸克网盘，未签名，min iOS 16.0。" \
+              -f body="BookPlayer 5.9.1 + 书源插件 + 夸克网盘 + 才识文稿，未签名，min iOS 16.0。" \
               -F draft=false -F prerelease=false
           fi
           gh release upload "$TAG" "$IPA" --clobber
@@ -181,5 +200,5 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: BookPlayer-online-ipa
-          path: src/out/BookPlayer-5.9.1-online-unsigned.ipa
+          path: src/out/*.ipa
           if-no-files-found: warn
